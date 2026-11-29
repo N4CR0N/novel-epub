@@ -287,6 +287,12 @@ class Job:
             return
         self.log(f"Sözlük denetimi: en sık {len(items)} terim gözden geçiriliyor ({tr.model})")
         fixes, remove = audit_fn(items)
+        # Sıradan kelime (kaynakta küçük harfle de geçen tek kelime: "Unfortunately" → "Ne yazık ki") terim değildir:
+        # karşılığını kitap boyunca değiştirmek anlamı bozar ("Ne var ki"); kayıt sözlükten çıkarılır, metne dokunulmaz.
+        vocab = quality.source_vocab([source[i] for i in results if i in source])
+        for k in [k for k in fixes if " " not in k.strip() and k.lower() in vocab]:
+            fixes.pop(k)
+            remove.append(k)
         lang = self.opts.lang
         plain = {i: quality.plain_text(source[i]) for i in results if i in source}
         done: dict[str, list[str]] = {}
