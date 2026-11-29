@@ -320,10 +320,13 @@ def test_glossary_audit_fixes_terms_in_glossary_and_translated_chapters(tmp_path
     from novel_epub.models import Novel
     store = BookStore(tmp_path, Novel(url="u", title="k", source="t"))
     src = {i: Chapter(i, f"c{i}", "u", [f"He reached the Sixth Tribulation {i}.", "The Tribulation came.",
-                                        "The Tribulation was near, Tribulation again."]) for i in range(1, 4)}
+                                        "The Tribulation was near, Tribulation again.",
+                                        "Unfortunately it was late, and unfortunately he left."]) for i in range(1, 4)}
     res = {i: Chapter(i, f"b{i}", "u", [f"Altıncı Tribün'e ulaştı {i}.", "Tribün geldi.",
-                                        "Tribün yakındı, yine Detsizlik."]) for i in range(1, 4)}
-    glossary = {"Tribulation": "Tribün", "Sixth Tribulation": "Altıncı Tribün", "After": "Sonra"}
+                                        "Tribün yakındı, yine Detsizlik.",
+                                        "Ne yazık ki geçti ve ne yazık ki gitti."]) for i in range(1, 4)}
+    glossary = {"Tribulation": "Tribün", "Sixth Tribulation": "Altıncı Tribün", "After": "Sonra",
+                "Unfortunately": "Ne yazık ki"}
     seen = []
 
     class FakeTr:
@@ -331,14 +334,15 @@ def test_glossary_audit_fixes_terms_in_glossary_and_translated_chapters(tmp_path
 
         def audit_glossary(self, items):
             seen.append([it["source"] for it in items])
-            return {"Tribulation": ("Felaket", ["Detsizlik"])}, ["After"]
+            return {"Tribulation": ("Felaket", ["Detsizlik"]), "Unfortunately": ("Ne var ki", [])}, ["After"]
 
     job = pipeline.Job(pipeline.Options(url="u", translate=True))
     t = FakeTr()
     job._glossary_audit(t, t.audit_glossary, src, res, glossary, store)
     assert "Tribulation" in seen[0]
     assert glossary == {"Tribulation": "Felaket", "Sixth Tribulation": "Altıncı Felaket"}
-    assert res[2].paragraphs == ["Altıncı Felaket'e ulaştı 2.", "Felaket geldi.", "Felaket yakındı, yine Felaket."]
+    assert res[2].paragraphs == ["Altıncı Felaket'e ulaştı 2.", "Felaket geldi.", "Felaket yakındı, yine Felaket.",
+                                 "Ne yazık ki geçti ve ne yazık ki gitti."]  # sıradan kelimeye dokunulmaz
     assert store.load_tr(2).paragraphs == res[2].paragraphs
     assert store.load_glossary_audit()["fixes"]["Tribulation"][:2] == ["Tribün", "Felaket"]
 
