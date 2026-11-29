@@ -44,6 +44,7 @@ class Options:
     output: Path = Path("cikti")
     fmt: str = "epub"  # çıktı biçimi: epub / docx / html / txt / md (exporters.FORMATS)
     audit: bool = False  # önceden çevrilmiş bölümleri de kalite denetiminden geçir ("Çeviriyi denetle ve düzelt")
+    audit_archaic: bool = False  # denetimi yalnız eski/ağdalı kelime geçen bölümlere yap (sözlüğe dokunma; CLI --agdali)
 
 
 @dataclass
@@ -490,18 +491,20 @@ class Job:
         #     bölümler (baştan redaksiyon) ve tüm bölümlerde paragraf düzeyinde denetim.
         if o.audit and not stop_reason:
             try:
-                names = quality.restore_names(glossary, (tr.memory or {}).get("characters", {}))
+                names = {} if o.audit_archaic else quality.restore_names(glossary, (tr.memory or {}).get("characters", {}))
                 if names:
                     glossary.update(names)
                     store.save_glossary(glossary)
                     self.log(f"Sözlükte çevrilmiş {len(names)} kişi adı geri alındı: {', '.join(list(names)[:8])}")
-                fixed_terms = tr.fix_glossary(glossary, vocab)
+                fixed_terms = {} if o.audit_archaic else tr.fix_glossary(glossary, vocab)
                 if fixed_terms:
                     glossary.update(fixed_terms)
                     store.save_glossary(glossary)
                     self.log(f"Sözlükte {len(fixed_terms)} karşılık düzeltildi: "
                              + ", ".join(f"{k}→{v}" for k, v in list(fixed_terms.items())[:8]))
                 todo = [i for i, d in sorted(results.items()) if d is not source[i] and d.checked < quality.QUALITY_VERSION]
+                if o.audit_archaic:
+                    todo = [i for i in todo if quality.archaic_words(" ".join(results[i].paragraphs))]
                 # Kaynağın %12'den fazlası çevrilmemişse (bölüm sonu ya da ortası atlanmış) bölüm baştan çevrilir.
                 redo = [i for i in todo if quality.missing_share(source[i], results[i]) > 0.12]
                 if redo:
@@ -633,7 +636,8 @@ class Job:
         complete = all(i in results and results[i] is not source[i] for i in source if source[i].paragraphs)
         audit_fn = getattr(tr, "audit_glossary", None)
         if audit_fn and o.lang != "en" and not stop_reason and not self.p.notice and glossary and (
-                o.audit or (complete and store.load_glossary_audit().get("version") != GLOSSARY_AUDIT_VERSION)):
+                (o.audit and not o.audit_archaic)
+                or (complete and store.load_glossary_audit().get("version") != GLOSSARY_AUDIT_VERSION)):
             self.p.phase = f"sözlük denetleniyor ({tr.model})"
             if not getattr(tr, "audit_ready", lambda: True)():
                 self.log("Sözlük denetimi ertelendi: en iyi modelin kotası dolu, sonraki çalıştırmada yapılacak")
