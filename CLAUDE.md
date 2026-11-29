@@ -74,7 +74,7 @@ tetiklemez: `gh workflow run windows-uygulama.yml --ref <dal>` (sürüm yalnız 
   ile paragraf eşleme → `paragraph_issues`: atlanmış kaynak paragrafı (`missing`, ardına eklenir), kaynakta olmayan
   tekrar/uydurma (boş dönerse silinir), kaynak dilde kalan kelime (`COMMON_EN` unvan/ad kelimeleri ya da kaynakta
   küçük harfle geçen; adlar ve `TR_SAME` hariç), sözlüğe uymama (çekim ekinden bağımsız kök), eski/ağdalı kelime
-  (`ARCHAIC_TR`), uyuşmayan sayı, %60'tan kısa paragraf. `Translator.review` ("atlanmış" diye eklenen çeviri komşu paragraflarda zaten varsa — `covered_by` — eklenmez: tekrar paragrafların ana kaynağı eşleme kaymasıyla yapılan bu eklemeydi) sorunlu paragrafları POLISH_PROMPT ile
+  (`ARCHAIC_TR`; CLI `--agdali` = yalnız bu kelimelerin geçtiği bölümleri denetler, sözlüğe dokunmaz), uyuşmayan sayı, %60'tan kısa paragraf. `Translator.review` ("atlanmış" diye eklenen çeviri komşu paragraflarda zaten varsa — `covered_by` — eklenmez: tekrar paragrafların ana kaynağı eşleme kaymasıyla yapılan bu eklemeydi) sorunlu paragrafları POLISH_PROMPT ile
   40'arlı istekte onarır, `checked = QUALITY_VERSION` yazar (kurallar değişince artır). `fix_glossary`: karşılığında
   İngilizce ya da eski kelime kalan sözlük kayıtları (`suspicious_glossary`). Denetimde eski kelime yoğunluğu
   >4/1000 olan bölüm baştan redakte edilir. Tekrar temizliği modelsiz ve kesin kuralla (EPUB öncesi her çalıştırmada +
