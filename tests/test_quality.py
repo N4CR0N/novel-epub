@@ -434,3 +434,11 @@ def test_free_openrouter_models_get_a_smaller_output_cap():
     assert max_output_tokens("openrouter/baidu/ernie-5.5-flash-preview:free") == 16384
     assert max_output_tokens("openrouter/anthropic/claude-x") == 32768
     assert max_output_tokens("gemini/gemini-3.8-flash") == 65536
+
+
+def test_archaic_list_catches_ornate_ottoman_style_but_not_common_words():
+    from novel_epub.quality import archaic_words
+    found = [w for w, _ in archaic_words("Maiyetindeyim, müşfiktir; himmet ve lütfuna mazhar olmuştur. Bu kabil sözler "
+                                         "sarf edilemezdi. Saygıdeğer bir zattır, hakikaten.")]
+    assert {"Maiyetindeyim", "müşfiktir", "himmet", "mazhar", "Bu kabil", "sözler sarf", "zattır", "hakikaten"} <= set(found)
+    assert archaic_words("Zaten gelmişti, kabiliyetli biriydi ve parasını sarf etti.") == []

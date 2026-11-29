@@ -14,7 +14,7 @@ import re
 
 from .models import Chapter
 
-QUALITY_VERSION = 2  # denetim kuralları değişince artır: bitmiş kitaplar yeniden denetlenebilir
+QUALITY_VERSION = 3  # denetim kuralları değişince artır: bitmiş kitaplar yeniden denetlenebilir
 
 # --- eski / ağdalı Türkçe ---------------------------------------------------------------------------------------
 # Kalıp (kelime başı, ekleri kapsar) → bugünkü karşılık önerisi. Yalnız anlamı tek ve kesin eski olanlar; "vakit",
@@ -81,6 +81,31 @@ ARCHAIC_TR: dict[str, str] = {
     r"nazaran": "göre",
     r"hasebiyle": "yüzünden / nedeniyle",
     r"iptidai": "ilkel",
+    # 2026-11-29: Archean 638'de yakalanmayanlar ("maiyetindeyim, müşfiktir, himmet ve lütfuna mazhar olmuştur")
+    r"maiyet": "emrinde / yanında",
+    r"müşfik": "şefkatli",
+    r"himmet": "yardım / destek",
+    r"mazhar": "-e erişmek / görmek",
+    r"(?:bu|o|şu) kabil\b": "bu tür",
+    r"(?:söz|laf)(?:ler)? sarf": "söylemek",
+    r"mecburiyet": "zorunluluk",
+    r"vebal": "günah / sorumluluk",
+    r"tenezzül": "alçalmak / yeltenmek",
+    r"hakikaten": "gerçekten",
+    r"vaktiyle": "bir zamanlar / eskiden",
+    r"maziye|mazide|maziyi|mazinin": "geçmiş",
+    r"mertebe": "seviye / aşama",
+    r"zat(?:tır|tı|ı|a|lar|ları|ların|ın)?\b": "kişi",
+    r"akabinde": "ardından",
+    r"itimat": "güven",
+    r"vazife": "görev",
+    r"istikamet": "yön",
+    r"nezdinde": "gözünde / yanında",
+    r"hulasa": "kısacası",
+    r"teveccüh": "ilgi / beğeni",
+    r"müracaat": "başvuru",
+    r"imtina": "kaçınmak",
+    r"elzem": "çok gerekli",
 }
 _ARCHAIC = [(re.compile(r"(?<![\wçğıöşüâîû])" + k, re.I), v) for k, v in ARCHAIC_TR.items()]
 
