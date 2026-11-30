@@ -154,3 +154,14 @@ def test_genre_names_and_origin_guess():
     assert site.origin_of({"source": "syosetu"}) == "japon"
     assert site.origin_of({"author": "싱숑"}) == "kore"
     assert site.origin_of({"author": "Someone", "genres": "Fantasy"}) == ""
+
+
+def test_daily_new_chapter_count_comes_from_count_history_not_file_times(tmp_path):
+    lib_dir = tmp_path / "kutuphane"
+    _book(lib_dir, "ornek-suren", "Süren Kitap", 10, 4)
+    hist = tmp_path / "sayim.json"
+    hist.write_text(json.dumps({"ornek-suren": [[int(time.time()) - 90000, 1], [int(time.time()) - 3600, 3]]}))
+    lib = site.Library(lib_dir, history_file=hist)
+    b = lib.book("ornek-suren")
+    assert b["day"] == 3 and b["top"] == 4  # 25 saat önce 1, şimdi 4
+    assert lib.recent()[0]["index"] == 4 and lib.recent()[0]["title"] == "Bölüm 4: Lorem"

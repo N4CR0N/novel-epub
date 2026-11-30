@@ -83,8 +83,9 @@ def _url_key(u: str) -> str:
 class Library:
     """Kitaplık klasörünü okur; bölüm başlıklarını dosya değişim zamanına göre önbellekte tutar."""
 
-    def __init__(self, root: Path, queue_file: Path | None = None):
+    def __init__(self, root: Path, queue_file: Path | None = None, history_file: Path | None = None):
         self.root = Path(root)
+        self.history_file = Path(history_file) if history_file else None
         self.queue_file = Path(queue_file) if queue_file else None
         self._meta: dict[str, tuple[float, dict]] = {}
         self._titles: dict[str, dict[int, tuple[int, str]]] = {}
@@ -113,19 +114,49 @@ class Library:
             return []
         return [_url_key(x) for x in self.queue_file.read_text("utf-8").split() if x.strip()]
 
-    def _scan(self, slug: str) -> tuple[int, float]:
-        """(çevrilmiş bölüm sayısı, son çeviri zamanı)."""
+    def _scan(self, slug: str) -> tuple[int, float, int]:
+        """(çevrilmiş bölüm sayısı, en ileri bölümün çevrilme zamanı, en ileri bölüm no). Eski bölümlerin sonradan
+        düzeltilmesi (denetim) "yeni çeviri" sayılmasın diye zaman en büyük numaralı bölümün dosyasından alınır."""
         d = self.root / slug / "ceviri"
-        n, last = 0, 0.0
+        n, top, top_entry = 0, -1, None
         try:
             with os.scandir(d) as it:
                 for e in it:
-                    if e.name.endswith(".json"):
+                    if e.name.endswith(".json") and e.name[:-5].isdigit():
                         n += 1
-                        last = max(last, e.stat().st_mtime)
+                        i = int(e.name[:-5])
+                        if i > top:
+                            top, top_entry = i, e
         except OSError:
             pass
-        return n, last
+        last = top_entry.stat().st_mtime if top_entry is not None else 0.0
+        return n, last, max(top, 0)
+
+    def _deltas(self, counts: dict[str, int], now: float) -> dict[str, int]:
+        """Son 24 saatte çevrilen bölüm sayısı: sayımlar yarım saatte bir `history_file`'a yazılır (3 gün tutulur)."""
+        if not self.history_file:
+            return {}
+        try:
+            hist = json.loads(self.history_file.read_text("utf-8"))
+        except (OSError, ValueError):
+            hist = {}
+        last_t = max((h[-1][0] for h in hist.values() if h), default=0)
+        if now - last_t > 1800:
+            for slug, n in counts.items():
+                rows = [r for r in hist.get(slug, []) if now - r[0] < 3 * 86400]
+                rows.append([int(now), n])
+                hist[slug] = rows
+            try:
+                _write_json(self.history_file, hist)
+            except OSError:
+                pass
+        out = {}
+        for slug, n in counts.items():
+            rows = hist.get(slug) or []
+            old = [r for r in rows if r[0] <= now - 86400]
+            base = old[-1][1] if old else (rows[0][1] if rows else n)
+            out[slug] = max(0, n - base)
+        return out
 
     def books(self) -> list[dict]:
         now = time.time()
@@ -139,7 +170,7 @@ class Library:
             if not m:
                 continue
             total = len(m.get("chapters") or []) or 0
-            done, last = self._scan(slug)
+            done, last, top = self._scan(slug)
             done = min(done, total) if total else done
             pct = 100 if total and done >= total else (int(done * 100 / total) if total else 0)
             if total and done >= total:
@@ -160,7 +191,10 @@ class Library:
                         "genres": m.get("genres") or "", "genre_list": genres_of(m), "origin": origin_of(m),
                         "description": m.get("description") or "",
                         "cover_url": m.get("cover_url") or "", "total": total, "done": done, "pct": pct,
-                        "status": status, "last": last, "order": order, "added": added})
+                        "status": status, "last": last, "order": order, "added": added, "top": top})
+        deltas = self._deltas({b["slug"]: b["done"] for b in out}, now)
+        for b in out:
+            b["day"] = deltas.get(b["slug"], 0)
         rank = {"suruyor": 0, "yarim": 1, "tamam": 2, "sirada": 3}
         out.sort(key=lambda b: (rank[b["status"]], b["order"], b["title"].lower()))
         self._books = (now, out)
@@ -197,33 +231,25 @@ class Library:
             return {i: t for i, (_, t) in cache.items()}
 
     def recent(self, limit: int = 12) -> list[dict]:
-        """Kitap başına en son çevrilen bölüm ve son 24 saatte (o kitabın son eklemesine göre) eklenen bölüm sayısı."""
-        now = time.time()
-        if getattr(self, "_recent", None) and now - self._recent[0] < 30:
-            return self._recent[1][:limit]
+        """Kitap başına en ileri çevrilmiş bölüm (yeniden eskiye) ve son 24 saatte çevrilen bölüm sayısı."""
         rows = []
         for b in self.books():
-            if not b["done"]:
+            if not b["done"] or not b["top"]:
                 continue
-            files = []
-            try:
-                with os.scandir(self.root / b["slug"] / "ceviri") as it:
-                    files = [(e.stat().st_mtime, e.name) for e in it
-                             if e.name.endswith(".json") and e.name[:-5].isdigit()]
-            except OSError:
-                continue
-            if not files:
-                continue
-            files.sort(reverse=True)
-            newest_t, newest = files[0]
-            day = [f for f in files if f[0] > newest_t - 86400]
-            i = int(newest[:-5])
-            first = min(int(n[:-5]) for _, n in day)
-            rows.append({"slug": b["slug"], "book": b["title"], "index": i, "title": self.titles(b["slug"]).get(i, ""),
-                         "t": newest_t, "count": len(day), "first": first, "status": b["status"]})
+            ch = self.chapter_title(b["slug"], b["top"])
+            rows.append({"slug": b["slug"], "book": b["title"], "index": b["top"], "title": ch, "t": b["last"],
+                         "count": b["day"], "status": b["status"]})
         rows.sort(key=lambda r: -r["t"])
-        self._recent = (now, rows)
         return rows[:limit]
+
+    def chapter_title(self, slug: str, index: int) -> str:
+        hit = self._titles.get(slug, {}).get(index)
+        if hit:
+            return hit[1]
+        try:
+            return json.loads((self.root / slug / "ceviri" / f"{index:05d}.json").read_text("utf-8")).get("title") or ""
+        except (OSError, ValueError):
+            return ""
 
     def chapter(self, slug: str, index: int) -> dict | None:
         p = self.root / slug / "ceviri" / f"{index:05d}.json"
@@ -371,7 +397,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     app.secret_key = key_file.read_text().strip()
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=secure,
                       SESSION_COOKIE_NAME="kitaplik", PERMANENT_SESSION_LIFETIME=90 * 86400)
-    lib = Library(Path(library).resolve(), queue_file)
+    lib = Library(Path(library).resolve(), queue_file, data / "sayim.json")
     users = Users(data / "kullanicilar.json")
     progress = Progress(data / "ilerleme.json")
     shelf_store = Shelf(data / "liste.json")
