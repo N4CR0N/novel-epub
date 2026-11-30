@@ -2,40 +2,70 @@
 {% block title %}{{ ch.title }} | {{ b.title }}{% endblock %}
 {% block body_class %}reading{% endblock %}
 {% block header %}
-<header class="read-top">
-  <nav class="read-crumbs" aria-label="Konum">
-    <a class="home-link" href="{{ url_for('home') }}" title="Ana sayfa" aria-label="Ana sayfa">{% include "_logo.html" %}</a>
-    <a class="crumb-home" href="{{ url_for('home') }}">Ana sayfa</a>
-    <span class="crumb-sep" aria-hidden="true">/</span>
-    <a class="back" href="{{ url_for('book', slug=b.slug) }}">{{ b.title }}</a>
-    <span class="crumb-sep" aria-hidden="true">/</span>
-    <span class="crumb-ch muted">Bölüm {{ ch.index }}</span>
-  </nav>
-  <span class="read-progress" aria-hidden="true"><span></span></span>
-  <button type="button" class="settings-toggle" aria-expanded="false" aria-controls="settings">Ayarlar</button>
-</header>
-<div id="settings" class="settings" hidden>
-  <div class="setting">
-    <span>Tema</span>
-    <div class="seg" role="group" aria-label="Tema">
-      <button type="button" data-set-theme="gece">Gece</button>
-      <button type="button" data-set-theme="kagit">Kâğıt</button>
-      <button type="button" data-set-theme="sepya">Sepya</button>
+<header class="top read-bar" data-bar>
+  <div class="top-in">
+    <a class="brand" href="{{ url_for('home') }}" title="Ana sayfa">{% include "_logo.html" %}<span class="brand-name">Kitaplık</span></a>
+    <nav class="read-crumbs" aria-label="Konum">
+      <a class="back" href="{{ url_for('book', slug=b.slug) }}">{{ b.title }}</a>
+      <span class="crumb-sep" aria-hidden="true">/</span>
+      <span class="crumb-ch">Bölüm {{ ch.index }}</span>
+    </nav>
+    <div class="top-tools">
+      <button type="button" class="settings-toggle" aria-expanded="false" aria-controls="settings" title="Okuma ayarları">
+        <span class="aa" aria-hidden="true">Aa</span><span class="settings-label">Ayarlar</span></button>
     </div>
   </div>
-  <div class="setting">
-    <span>Yazı boyutu</span>
-    <div class="seg"><button type="button" data-size="-1" aria-label="Küçült">A−</button><button type="button" data-size="1" aria-label="Büyüt">A+</button></div>
+  <span class="read-progress" aria-hidden="true"><span></span></span>
+</header>
+<section id="settings" class="settings-panel" hidden aria-label="Okuma ayarları">
+  <div class="set-row">
+    <h3>Tema</h3>
+    <div class="swatches" role="group" aria-label="Tema">
+      {% for key, label in [('gece', 'Gece'), ('siyah', 'Siyah'), ('alacakaranlik', 'Alacakaranlık'), ('kagit', 'Kâğıt'), ('sepya', 'Sepya'), ('yesil', 'Yeşil')] %}
+      <button type="button" class="swatch sw-{{ key }}" data-set-theme="{{ key }}" aria-pressed="false"><span aria-hidden="true">Aa</span>{{ label }}</button>
+      {% endfor %}
+    </div>
   </div>
-  <div class="setting">
-    <span>Satır aralığı</span>
-    <div class="seg"><button type="button" data-lh="-0.1" aria-label="Daralt">Sık</button><button type="button" data-lh="0.1" aria-label="Aç">Geniş</button></div>
+  <div class="set-row two">
+    <div>
+      <h3>Yazı boyutu</h3>
+      <div class="stepper"><button type="button" data-size="-1" aria-label="Küçült">A−</button><output data-out="size">19</output><button type="button" data-size="1" aria-label="Büyüt">A+</button></div>
+    </div>
+    <div>
+      <h3>Satır aralığı</h3>
+      <div class="stepper"><button type="button" data-lh="-0.1" aria-label="Daralt">−</button><output data-out="lh">1.75</output><button type="button" data-lh="0.1" aria-label="Aç">+</button></div>
+    </div>
   </div>
-  <div class="setting">
-    <span>Yazı tipi</span>
-    <div class="seg"><button type="button" data-font="serif">Tırnaklı</button><button type="button" data-font="sans">Düz</button></div>
+  <div class="set-row">
+    <h3>Yazı tipi</h3>
+    <div class="seg" role="group" aria-label="Yazı tipi">
+      <button type="button" data-font="serif" class="f-serif">Tırnaklı</button>
+      <button type="button" data-font="sans" class="f-sans">Düz</button>
+      <button type="button" data-font="okunakli" class="f-okunakli">Okunaklı</button>
+    </div>
   </div>
-</div>
+  <div class="set-row two">
+    <div>
+      <h3>Sayfa genişliği</h3>
+      <div class="seg" role="group" aria-label="Sayfa genişliği">
+        <button type="button" data-width="dar">Dar</button><button type="button" data-width="orta">Orta</button><button type="button" data-width="genis">Geniş</button>
+      </div>
+    </div>
+    <div>
+      <h3>Hizalama</h3>
+      <div class="seg" role="group" aria-label="Hizalama">
+        <button type="button" data-align="sol">Sola</button><button type="button" data-align="iki">İki yana</button>
+      </div>
+    </div>
+  </div>
+  <div class="set-row">
+    <h3>Kontrast</h3>
+    <div class="seg" role="group" aria-label="Kontrast">
+      <button type="button" data-contrast="yumusak">Yumuşak</button><button type="button" data-contrast="normal">Normal</button><button type="button" data-contrast="yuksek">Yüksek</button>
+    </div>
+  </div>
+  <button type="button" class="text-button" data-reset>Varsayılana dön</button>
+</section>
 {% endblock %}
 {% macro chapter_nav(where) %}
 <nav class="chapter-nav {{ where }}" aria-label="Bölümler arası geçiş">
@@ -48,7 +78,6 @@
 </nav>
 {% endmacro %}
 {% block main %}
-{{ chapter_nav('top') }}
 <article class="chapter" data-book="{{ b.slug }}" data-index="{{ ch.index }}" data-pos="{{ pos }}"
          data-save="{{ url_for('save_progress') }}"
          {% if prev_i %}data-prev="{{ url_for('read', slug=b.slug, index=prev_i) }}"{% endif %}
@@ -57,9 +86,17 @@
   {% for p in ch.paragraphs %}<p>{{ p }}</p>
   {% endfor %}
 </article>
-{{ chapter_nav('bottom') }}
+{{ chapter_nav('end') }}
 {% if not next_i %}<p class="end-note muted small">{% if b.status == 'tamam' %}Kitabın sonuna geldin.{% else %}Sonraki bölüm henüz çevrilmedi; çevrilince ana sayfada görünür.{% endif %}</p>{% endif %}
 <p class="end-note small"><a href="{{ url_for('book', slug=b.slug) }}#yorumlar">Kitap hakkında yorum yaz</a></p>
+
+<nav class="read-dock" data-bar aria-label="Bölümler arası geçiş (kısayol)">
+  {% if prev_i %}<a href="{{ url_for('read', slug=b.slug, index=prev_i) }}" rel="prev" aria-label="Önceki bölüm"><span aria-hidden="true">‹</span><span class="dock-label">Önceki</span></a>
+  {% else %}<span class="disabled" aria-hidden="true">‹</span>{% endif %}
+  <button type="button" data-open-chapters aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Bölüm {{ ch.index }}</button>
+  {% if next_i %}<a class="next" href="{{ url_for('read', slug=b.slug, index=next_i) }}" rel="next" aria-label="Sonraki bölüm"><span class="dock-label">Sonraki</span><span aria-hidden="true">›</span></a>
+  {% else %}<span class="disabled" aria-hidden="true">›</span>{% endif %}
+</nav>
 
 <dialog class="ch-dialog" aria-labelledby="ch-dialog-title" data-list-url="{{ url_for('chapter_list', slug=b.slug) }}"
         data-read-base="{{ url_for('book', slug=b.slug) }}" data-current="{{ ch.index }}">

@@ -6,6 +6,7 @@
     <span class="cover big">
       <img src="{{ url_for('cover', slug=b.slug) }}" alt="" width="200" height="300">
       <span class="seal{% if b.pct == 100 %} seal-full{% endif %}">{{ b|pct }}</span>
+      {% if b.work_done %}<span class="done-badge" title="Yazar kitabı bitirdi">Tamamlandı</span>{% endif %}
     </span>
     <div class="book-info">
       {% if pick %}<p class="pick-badge"><span aria-hidden="true">✦</span> Çevirmenin seçimi</p>{% endif %}

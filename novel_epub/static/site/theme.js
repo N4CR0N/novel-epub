@@ -7,6 +7,9 @@
   if (s.size) root.style.setProperty("--read-size", s.size + "px");
   if (s.lh) root.style.setProperty("--read-lh", s.lh);
   if (s.font) root.dataset.font = s.font;
+  if (s.width) root.dataset.width = s.width;
+  if (s.align) root.dataset.align = s.align;
+  if (s.contrast) root.dataset.contrast = s.contrast;
   window.kitaplikAyar = {
     get: function () { return s; },
     set: function (k, v) {
@@ -20,8 +23,9 @@
     var target = null, frame = null;
     function step() {
       var y = window.scrollY, d = target - y;
-      if (Math.abs(d) < 1) { window.scrollTo(0, target); frame = null; target = null; return; }
-      window.scrollTo(0, y + d * 0.16);
+      // "instant": sayfadaki scroll-behavior: smooth her adımı ayrıca yavaşlatmasın
+      if (Math.abs(d) < 1) { window.scrollTo({ top: target, behavior: "instant" }); frame = null; target = null; return; }
+      window.scrollTo({ top: y + d * 0.16, behavior: "instant" });
       frame = requestAnimationFrame(step);
     }
     window.addEventListener("wheel", function (e) {
@@ -47,7 +51,8 @@
     var t = document.querySelector("[data-theme-toggle]");
     if (!t) return;
     t.addEventListener("click", function () {
-      var next = root.dataset.theme === "gece" ? "kagit" : "gece";
+      var dark = ["gece", "siyah", "alacakaranlik"].indexOf(root.dataset.theme) >= 0;
+      var next = dark ? "kagit" : "gece";
       root.dataset.theme = next;
       window.kitaplikAyar.set("theme", next);
     });

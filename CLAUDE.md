@@ -13,7 +13,7 @@ Depo herkese açık (MIT lisansı): gizli bilgi, kişisel bilgi, sunucu adresi a
 - `gelistir.bat` (Windows): .venv kurar, uygulamayı **kaynak koddan** pencerede açar. Kod değişince pencereyi kapat-aç.
 - Elle: `python -m venv .venv && .venv\Scripts\pip install -r requirements.txt pywebview pytest`, sonra
   `.venv\Scripts\python uygulama.py` (pencere) ya da `python -m novel_epub` (tarayıcıda, 127.0.0.1:5000).
-- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 148 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
+- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 149 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
 - Veri klasörü: exe/kaynak klasöründe `kutuphane/` varsa orası; yoksa `Belgeler\Novel EPUB` (eski sürüm) varsa o, yoksa
   `Belgeler\WebNovel Downloader & Translator` (`NOVEL_EPUB_HOME` ile değişir).
   İçinde: `kutuphane/<kaynak>-<kitap>/` (ham/, ceviri[-dil]/, ceviri_eski/, sozluk[-dil].json, hafiza[-dil].json,
@@ -156,6 +156,12 @@ Aynı kitaba ikinci iş açılmaz (409 + süren işin id'si; `pipeline._ACTIVE_B
   Profil fotoğrafı: tarayıcıda 256 px kare JPG'ye küçültülüp `/profil/foto` (yalnız JPG, ≤400 KB) → `site-veri/avatar/`.
   Çevirmenin seçimi: yönetici (`python -m novel_epub.site yonetici-ekle <ad>`, `topluluk.db` admins) kitap sayfasından
   seçer + not; ana sayfada kartlar. Simge `static/site/logo.svg` (+ `_logo.html`, `assets/icon.ico|png` aynı çizim): yeşil zemin, kanatları yukarı açık kitap + zinober ayraç. `docs/icon.png` (Google OAuth marka sayfası) değiştirilmedi.
+  Okuyucu: üst çubuk (sitedeki başlıkla aynı yerde logo + kitap / bölüm + "Aa" ayarlar) ve alttaki yüzen bölüm çubuğu
+  (`read-dock`) aşağı okurken gizlenir, yukarı kaydırınca/sona gelince/metne dokununca görünür; ayarlar paneli: 6 tema
+  (gece, siyah, alacakaranlık, kâğıt, sepya, yeşil), yazı boyutu/satır aralığı, yazı tipi (tırnaklı/düz/Atkinson okunaklı),
+  sayfa genişliği, hizalama, kontrast (`--max`); hepsi localStorage `kitaplik`. Kartta "Tamamlandı" rozeti = yazarın bitirdiği
+  (kaynak künyesi status Completed), çeviri yüzdesinden ayrı. Tekerlek yumuşatması `behavior: "instant"` ile (sayfa
+  `scroll-behavior: smooth` iken her adım ayrıca yavaşlıyordu).
   CSRF: `Sec-Fetch-Site` (yoksa Origin); Referrer-Policy `same-origin` (no-referrer formlarda Origin: null yapıyordu).
   Durağan dosyalar `asset()` ile `?v=<mtime>` ekli (eski CSS önbellekte kalmasın). Ana sayfa: öne çıkan (çevrilen) kitap, sayılar, son güncellenenler (kapaklı), en uzun çeviriler, türler.
   Sunucuda `novel-site.service` (127.0.0.1:8095, `--onek /kitap`), Cloudflare tüneline yalnız `/kitap` yolu kuralı eklendi (yedek: `/etc/cloudflared/config.yml.bak-kitap-*`); kullanıcı `said`.
