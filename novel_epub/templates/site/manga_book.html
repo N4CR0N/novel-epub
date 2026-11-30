@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ m.title }} | Mangalar{% endblock %}
+{% block main %}
+<article class="book">
+  <div class="book-head">
+    <span class="cover big">
+      <img src="{{ url_for('manga_cover', slug=slug) }}" alt="" width="200" height="300">
+      {% if m.status == 'completed' %}<span class="done-badge">Tamamlandı</span>{% endif %}
+    </span>
+    <div class="book-info">
+      <p class="small muted">Manga</p>
+      <h1>{{ m.title }}</h1>
+      {% if m.alt %}<p class="alt-names">{{ m.alt[:4]|join(' · ') }}</p>{% endif %}
+      {% if m.authors %}<p class="muted">{{ m.authors|join(', ') }}</p>{% endif %}
+      <p class="small muted">{{ done }} / {{ (m.chapters or [])|length }} bölüm Türkçe{% if mine %}, sen {{ mine.chapter }}. bölümdesin{% endif %}</p>
+      <div class="actions">
+        {% if mine %}<a class="button" href="{{ url_for('manga_read', slug=slug, index=mine.chapter) }}">Devam et: Bölüm {{ mine.chapter }}</a>
+        {% elif first_ready %}<a class="button" href="{{ url_for('manga_read', slug=slug, index=first_ready) }}">Okumaya başla</a>{% endif %}
+      </div>
+      {% if m.genres %}<ul class="chips small-chips">{% for g in m.genres[:8] %}<li><span class="chip">{{ g }}</span></li>{% endfor %}</ul>{% endif %}
+    </div>
+  </div>
+  <section class="about-book">
+    <div class="about-text">
+      <h2>Tanıtım</h2>
+      {% set text = synopsis or m.description %}
+      {% if text %}{% for para in text.split('\n') if para.strip() %}<p>{{ para }}</p>{% endfor %}{% else %}<p class="muted">Tanıtım yok.</p>{% endif %}
+    </div>
+    <dl class="facts">
+      {% if m.authors %}<div><dt>Yazar / çizer</dt><dd>{{ m.authors|join(', ') }}</dd></div>{% endif %}
+      <div><dt>Orijinal dil</dt><dd>{{ {'ja': 'Japonca (manga)', 'ko': 'Korece (manhwa)', 'zh': 'Çince (manhua)', 'zh-hk': 'Çince (manhua)'}.get(m.lang, m.lang) }}</dd></div>
+      {% if m.status %}<div><dt>Durum</dt><dd>{{ MANGA_STATUS.get(m.status, m.status) }}{% if m.year %} · {{ m.year }}'de başladı{% endif %}</dd></div>{% endif %}
+      <div><dt>Bölüm</dt><dd>{{ (m.chapters or [])|length }} ({{ done }} Türkçe)</dd></div>
+    </dl>
+  </section>
+  <section class="chapters" id="bolumler">
+    <div class="chapters-head"><h2>Bölümler <span class="count">{{ chapters|length }}</span></h2></div>
+    <div class="chapter-box" data-own-scroll>
+      <ol class="chapter-list">
+        {% for c in chapters %}
+        <li{% if mine and mine.chapter == c.index %} class="here"{% endif %}>
+          {% if c.ready %}<a href="{{ url_for('manga_read', slug=slug, index=c.index) }}"><span class="num">{{ c.number }}</span><span class="ch-t">{{ c.title or ('Bölüm ' ~ c.number) }}</span></a>
+          {% else %}<span class="pending"><span class="num">{{ c.number }}</span><span class="ch-t">Henüz çevrilmedi</span></span>{% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+    </div>
+  </section>
+</article>
+{% endblock %}

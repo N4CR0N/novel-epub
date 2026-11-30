@@ -1,0 +1,13 @@
+<li class="book-card">
+  <a href="{{ url_for('manga_book', slug=m.slug) }}">
+    <span class="cover">
+      <img src="{{ url_for('manga_cover', slug=m.slug) }}" alt="" loading="lazy" width="200" height="300">
+      <span class="seal{% if m.pct == 100 %} seal-full{% endif %}">%{{ m.pct }}</span>
+      {% if m.status == 'completed' %}<span class="done-badge">Tamamlandı</span>{% endif %}
+    </span>
+    <span class="book-title">{{ m.title }}</span>
+    <span class="book-state">{{ m.done }} / {{ m.total }} bölüm Türkçe</span>
+    <span class="bar thin"><span style="width: {{ m.pct }}%"></span></span>
+  </a>
+  {% if m.at %}<a class="here-mark" href="{{ url_for('manga_read', slug=m.slug, index=m.at) }}">Kaldığın yerden: Bölüm {{ m.at }}</a>{% endif %}
+</li>
