@@ -13,7 +13,7 @@ Depo herkese açık (MIT lisansı): gizli bilgi, kişisel bilgi, sunucu adresi a
 - `gelistir.bat` (Windows): .venv kurar, uygulamayı **kaynak koddan** pencerede açar. Kod değişince pencereyi kapat-aç.
 - Elle: `python -m venv .venv && .venv\Scripts\pip install -r requirements.txt pywebview pytest`, sonra
   `.venv\Scripts\python uygulama.py` (pencere) ya da `python -m novel_epub` (tarayıcıda, 127.0.0.1:5000).
-- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 147 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
+- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 148 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
 - Veri klasörü: exe/kaynak klasöründe `kutuphane/` varsa orası; yoksa `Belgeler\Novel EPUB` (eski sürüm) varsa o, yoksa
   `Belgeler\WebNovel Downloader & Translator` (`NOVEL_EPUB_HOME` ile değişir).
   İçinde: `kutuphane/<kaynak>-<kitap>/` (ham/, ceviri[-dil]/, ceviri_eski/, sozluk[-dil].json, hafiza[-dil].json,
@@ -66,6 +66,7 @@ tetiklemez: `gh workflow run windows-uygulama.yml --ref <dal>` (sürüm yalnız 
   gerçek kullanımdan öğrenme, kesik yanıtta bütçe küçülür); model zinciri (günlük kota/404 → sıradaki model);
   geçici hatada en çok 60 sn bekleyip 10 deneme; hikâye hafızası (özet, karakter notları, **kalıcı sen/siz hitap
   tablosu**), sonraki bölümün ilk 3 paragrafı (`next_context`), redaksiyon (`edit_batch`, EDIT_PROMPT),
+  türe göre hazır istem (`STYLE_PRESETS`: kultivasyon, sistem, romantik, gizem, bilimkurgu, fantastik, gundelik; `pick_style` kitabın türünden, ilk eşleşen; seçim `tur-istemi[-dil].txt`: boş = otomatik, `yok` = kapalı; Kitaplık → Çeviri talimatı; kitaba özel talimat bunun üstünde);
   İngilizce kalmış kelime tespiti; `untranslated_paragraphs` (kaynakla aynı / İngilizce durak kelimesi oranı / CJK
   kalmış paragraf) + `repair()` yalnız bozuk paragrafları yeniden çevirir; redaksiyon çeviriyi bozarsa taslak kalır. `LANGUAGES` 18 hedef dil; `TURKISH_RULES` yalnız Türkçede eklenir.
 - `quality.py` kalite denetimi (her çevrilen paket + Kitaplık "Çeviriyi denetle ve düzelt" = `Options.audit`, CLI
@@ -154,7 +155,7 @@ Aynı kitaba ikinci iş açılmaz (409 + süren işin id'si; `pipeline._ACTIVE_B
   `python -m novel_epub.site tanitim --model "..."` (anahtar ortamdan; sunucuda şimdilik elle — günlük zamanlayıcı için kullanıcı onayı gerekli).
   Profil fotoğrafı: tarayıcıda 256 px kare JPG'ye küçültülüp `/profil/foto` (yalnız JPG, ≤400 KB) → `site-veri/avatar/`.
   Çevirmenin seçimi: yönetici (`python -m novel_epub.site yonetici-ekle <ad>`, `topluluk.db` admins) kitap sayfasından
-  seçer + not; ana sayfada kartlar. Simge `static/site/logo.svg` (+ `_logo.html`): uygulama simgesinin yeşil sürümü.
+  seçer + not; ana sayfada kartlar. Simge `static/site/logo.svg` (+ `_logo.html`, `assets/icon.ico|png` aynı çizim): yeşil zemin, kanatları yukarı açık kitap + zinober ayraç. `docs/icon.png` (Google OAuth marka sayfası) değiştirilmedi.
   CSRF: `Sec-Fetch-Site` (yoksa Origin); Referrer-Policy `same-origin` (no-referrer formlarda Origin: null yapıyordu).
   Durağan dosyalar `asset()` ile `?v=<mtime>` ekli (eski CSS önbellekte kalmasın). Ana sayfa: öne çıkan (çevrilen) kitap, sayılar, son güncellenenler (kapaklı), en uzun çeviriler, türler.
   Sunucuda `novel-site.service` (127.0.0.1:8095, `--onek /kitap`), Cloudflare tüneline yalnız `/kitap` yolu kuralı eklendi (yedek: `/etc/cloudflared/config.yml.bak-kitap-*`); kullanıcı `said`.

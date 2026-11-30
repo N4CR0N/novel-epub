@@ -588,7 +588,24 @@ def library():
 @app.get("/api/library/<name>/glossary")
 def get_glossary(name: str):
     st = _book(name)
-    return jsonify({"glossary": st.load_glossary(), "memory": st.load_memory(), "notes": st.load_notes()})
+    from .translator import STYLE_PRESETS, pick_style
+
+    auto = pick_style(st.genres())
+    return jsonify({"glossary": st.load_glossary(), "memory": st.load_memory(), "notes": st.load_notes(),
+                    "style": st.load_style(), "style_auto": auto, "genres": st.genres(),
+                    "styles": [{"id": k, "name": v["name"], "text": v["text"]} for k, v in STYLE_PRESETS.items()]})
+
+
+@app.post("/api/library/<name>/style")
+def put_style(name: str):
+    from .translator import STYLE_PRESETS
+
+    st = _book(name)
+    choice = str(request.get_json(force=True).get("style") or "")
+    if choice not in ("", "yok") and choice not in STYLE_PRESETS:
+        return jsonify({"error": "Bilinmeyen tür istemi"}), 400
+    st.save_style(choice)
+    return jsonify({"ok": True})
 
 
 @app.post("/api/library/<name>/notes")

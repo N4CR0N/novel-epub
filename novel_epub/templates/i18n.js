@@ -1,6 +1,7 @@
 // Arayüz dilleri. Anahtar Türkçe metnin kendisidir; çevirisi olmayan metin Türkçe kalır. {x} = değişken.
 const I18N = {
 en: {
+"Çeviri talimatı": "Translation instructions", "Yapay zekâya bu kitap için verilen yönerge. Tür istemi kitabın türüne göre hazır gelir; kendi talimatın onun üstündedir.": "Guidance given to the AI for this book. The genre prompt is picked from the book's genre; your own notes take priority.", "Tür istemi": "Genre prompt", "Kitaba özel talimat": "Book-specific notes", "Otomatik: {x}": "Automatic: {x}", "Otomatik (türden bulunamadı)": "Automatic (no genre match)", "Kullanma": "Don't use", "Tür istemi kullanılmaz; yalnız genel kurallar ve senin talimatın.": "No genre prompt; only the general rules and your notes.", "Tür istemi kaydedildi; sonraki bölümlerde kullanılır.": "Genre prompt saved; used for the next chapters.", "Kültivasyon (xianxia, xuanhuan, wuxia)": "Cultivation (xianxia, xuanhuan, wuxia)", "Oyun / sistem (LitRPG)": "Game / system (LitRPG)", "Romantik / dram": "Romance / drama", "Gizem / korku": "Mystery / horror", "Bilim kurgu": "Science fiction", "Batı fantastiği": "Western fantasy", "Günümüz / gündelik hayat": "Modern / slice of life",
 "Kitaba dokun: İndirilenler klasörüne kaydedilir ve okuma uygulamanla açılır.": "Tap a book: it is saved to Downloads and opened in your reading app.",
 "Biçim": "Format", "EPUB (önerilen)": "EPUB (recommended)",
 "Ayarlar": "Settings", 
@@ -73,6 +74,7 @@ en: {
 "Bu cihazdan yalnız hazır kitaplar indirilebilir; çeviri ve ayarlar bilgisayardaki uygulamada.": "Only finished books can be downloaded from this device; translation and settings are in the app on the computer.",
 },
 de: {
+"Çeviri talimatı": "Übersetzungsanweisungen", "Yapay zekâya bu kitap için verilen yönerge. Tür istemi kitabın türüne göre hazır gelir; kendi talimatın onun üstündedir.": "Anweisungen an die KI für dieses Buch. Der Genre-Prompt kommt aus dem Genre des Buchs; deine eigenen Hinweise haben Vorrang.", "Tür istemi": "Genre-Prompt", "Kitaba özel talimat": "Buchspezifische Hinweise", "Otomatik: {x}": "Automatisch: {x}", "Otomatik (türden bulunamadı)": "Automatisch (kein Genre erkannt)", "Kullanma": "Nicht verwenden", "Tür istemi kullanılmaz; yalnız genel kurallar ve senin talimatın.": "Kein Genre-Prompt; nur die allgemeinen Regeln und deine Hinweise.", "Tür istemi kaydedildi; sonraki bölümlerde kullanılır.": "Genre-Prompt gespeichert; gilt für die nächsten Kapitel.", "Kültivasyon (xianxia, xuanhuan, wuxia)": "Kultivierung (Xianxia, Xuanhuan, Wuxia)", "Oyun / sistem (LitRPG)": "Spiel / System (LitRPG)", "Romantik / dram": "Romantik / Drama", "Gizem / korku": "Mystery / Horror", "Bilim kurgu": "Science-Fiction", "Batı fantastiği": "Westliche Fantasy", "Günümüz / gündelik hayat": "Gegenwart / Alltag",
 "Kitaba dokun: İndirilenler klasörüne kaydedilir ve okuma uygulamanla açılır.": "Tippe auf ein Buch: Es wird unter Downloads gespeichert und in deiner Lese-App geöffnet.",
 "Biçim": "Format", "EPUB (önerilen)": "EPUB (empfohlen)",
 "Ayarlar": "Einstellungen", 
@@ -145,6 +147,7 @@ de: {
 "Bu cihazdan yalnız hazır kitaplar indirilebilir; çeviri ve ayarlar bilgisayardaki uygulamada.": "Von diesem Gerät können nur fertige Bücher geladen werden; Übersetzung und Einstellungen gibt es in der App auf dem Computer.",
 },
 es: {
+"Çeviri talimatı": "Instrucciones de traducción", "Yapay zekâya bu kitap için verilen yönerge. Tür istemi kitabın türüne göre hazır gelir; kendi talimatın onun üstündedir.": "Indicaciones para la IA en este libro. El prompt de género se elige según el género del libro; tus notas tienen prioridad.", "Tür istemi": "Prompt de género", "Kitaba özel talimat": "Notas del libro", "Otomatik: {x}": "Automático: {x}", "Otomatik (türden bulunamadı)": "Automático (sin género reconocido)", "Kullanma": "No usar", "Tür istemi kullanılmaz; yalnız genel kurallar ve senin talimatın.": "Sin prompt de género; solo las reglas generales y tus notas.", "Tür istemi kaydedildi; sonraki bölümlerde kullanılır.": "Prompt de género guardado; se usará en los próximos capítulos.", "Kültivasyon (xianxia, xuanhuan, wuxia)": "Cultivo (xianxia, xuanhuan, wuxia)", "Oyun / sistem (LitRPG)": "Juego / sistema (LitRPG)", "Romantik / dram": "Romance / drama", "Gizem / korku": "Misterio / terror", "Bilim kurgu": "Ciencia ficción", "Batı fantastiği": "Fantasía occidental", "Günümüz / gündelik hayat": "Actual / vida cotidiana",
 "Kitaba dokun: İndirilenler klasörüne kaydedilir ve okuma uygulamanla açılır.": "Toca un libro: se guarda en Descargas y se abre en tu app de lectura.",
 "Biçim": "Formato", "EPUB (önerilen)": "EPUB (recomendado)",
 "Ayarlar": "Ajustes", 
@@ -217,6 +220,7 @@ es: {
 "Bu cihazdan yalnız hazır kitaplar indirilebilir; çeviri ve ayarlar bilgisayardaki uygulamada.": "Desde este dispositivo solo se pueden descargar los libros terminados; la traducción y los ajustes están en la app del ordenador.",
 },
 ru: {
+"Çeviri talimatı": "Указания для перевода", "Yapay zekâya bu kitap için verilen yönerge. Tür istemi kitabın türüne göre hazır gelir; kendi talimatın onun üstündedir.": "Указания ИИ для этой книги. Жанровый промпт подбирается по жанру книги; ваши указания важнее.", "Tür istemi": "Жанровый промпт", "Kitaba özel talimat": "Указания для книги", "Otomatik: {x}": "Автоматически: {x}", "Otomatik (türden bulunamadı)": "Автоматически (жанр не распознан)", "Kullanma": "Не использовать", "Tür istemi kullanılmaz; yalnız genel kurallar ve senin talimatın.": "Без жанрового промпта: только общие правила и ваши указания.", "Tür istemi kaydedildi; sonraki bölümlerde kullanılır.": "Жанровый промпт сохранён; будет использоваться в следующих главах.", "Kültivasyon (xianxia, xuanhuan, wuxia)": "Культивация (сянься, сюаньхуань, уся)", "Oyun / sistem (LitRPG)": "Игра / система (LitRPG)", "Romantik / dram": "Романтика / драма", "Gizem / korku": "Детектив / ужасы", "Bilim kurgu": "Научная фантастика", "Batı fantastiği": "Западное фэнтези", "Günümüz / gündelik hayat": "Современность / повседневность",
 "Kitaba dokun: İndirilenler klasörüne kaydedilir ve okuma uygulamanla açılır.": "Нажмите на книгу: она сохранится в «Загрузки» и откроется в приложении для чтения.",
 "Biçim": "Формат", "EPUB (önerilen)": "EPUB (рекомендуется)",
 "Ayarlar": "Настройки", 

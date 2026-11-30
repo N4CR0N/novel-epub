@@ -190,6 +190,26 @@ class BookStore:
     def save_notes(self, text: str) -> None:
         self.notes_path.write_text(text.strip() + "\n", encoding="utf-8")
 
+    # Türe göre hazır istem seçimi: "" = kitabın türünden otomatik, "yok" = kullanma, ya da STYLE_PRESETS anahtarı.
+    @property
+    def style_path(self) -> Path:
+        return self.dir / f"tur-istemi{self.sfx}.txt"
+
+    def load_style(self) -> str:
+        return self.style_path.read_text("utf-8").strip() if self.style_path.exists() else ""
+
+    def save_style(self, choice: str) -> None:
+        if choice:
+            self.style_path.write_text(choice.strip() + "\n", encoding="utf-8")
+        else:
+            self.style_path.unlink(missing_ok=True)
+
+    def genres(self) -> str:
+        try:
+            return json.loads((self.dir / "kitap.json").read_text("utf-8")).get("genres") or ""
+        except (OSError, ValueError):
+            return ""
+
     def counts(self) -> dict:
         tr = list((self.dir / self.tr_kind).glob("*.json"))
         edited = sum(1 for p in tr if '"edited": true' in p.read_text("utf-8"))
