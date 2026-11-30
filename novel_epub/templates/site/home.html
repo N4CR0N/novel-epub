@@ -81,6 +81,27 @@
 </section>
 {% endif %}
 
+{% if picks %}
+<section class="block">
+  <div class="block-head"><h2>Çevirmenin seçimi</h2></div>
+  <ul class="picks">
+    {% for b in picks %}
+    <li>
+      <a class="pick-card" href="{{ url_for('book', slug=b.slug) }}">
+        <img src="{{ url_for('cover', slug=b.slug) }}" alt="" loading="lazy" width="96" height="144">
+        <span class="pick-body">
+          <strong>{{ b.title }}</strong>
+          <span class="muted small">{% if b.score %}<span class="star">★</span> {{ b.score }} · {% endif %}{{ b.done|num }} bölüm Türkçe{% if b.genre_list %} · {{ b.genre_list[:3]|join(', ') }}{% endif %}</span>
+          {% if b.note %}<span class="pick-quote">{{ b.note }}</span>
+          {% elif b.synopsis or b.description %}<span class="pick-quote plain">{{ (b.synopsis or b.description)|truncate(180) }}</span>{% endif %}
+        </span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 <div class="split">
   <section class="block">
     <div class="block-head"><h2>Son güncellenenler</h2><a class="small" href="{{ url_for('browse', sira='guncel') }}">Tümü</a></div>
@@ -128,7 +149,7 @@
           <div>
             <p class="small"><a href="{{ url_for('profile', name=c.user) }}"><strong>{{ c.user }}</strong></a>
               <span class="muted">·</span>
-              <a href="{{ url_for('read', slug=c.slug, index=c.chapter) if c.chapter else url_for('book', slug=c.slug) }}#yorum-{{ c.id }}">{{ titles.get(c.slug, '') }}{% if c.chapter %}, Bölüm {{ c.chapter }}{% endif %}</a></p>
+              <a href="{{ url_for('book', slug=c.slug) }}#yorum-{{ c.id }}">{{ titles.get(c.slug, '') }}{% if c.chapter %}, Bölüm {{ c.chapter }}{% endif %}</a></p>
             <p class="mini-text">{% if c.spoiler %}<em class="muted">Spoiler içeriyor</em>{% else %}{{ c.body|truncate(110) }}{% endif %}</p>
           </div>
         </li>
@@ -136,16 +157,6 @@
       </ul>
     </section>
     {% endif %}
-    <section class="panel">
-      <h2>Türler</h2>
-      <ul class="chips">
-        {% for g in top_genres %}
-        <li><a class="chip" href="{{ url_for('browse', tur=g) }}">{{ g }} <span class="muted">{{ genre_count[g] }}</span></a></li>
-        {% endfor %}
-      </ul>
-      <p class="small side-links"><a href="{{ url_for('browse', durum='tamam') }}">Çevirisi tamamlananlar</a>
-        <a href="{{ url_for('browse', durum='suruyor') }}">Çevirisi sürenler</a></p>
-    </section>
   </aside>
 </div>
 
@@ -175,6 +186,29 @@
   </ul>
 </section>
 {% endif %}
+
+<section class="block explore" aria-labelledby="kesfet">
+  <div class="block-head"><h2 id="kesfet">Keşfet</h2><a class="small" href="{{ url_for('browse') }}">Bütün kitaplar</a></div>
+  <div class="status-cards">
+    <a class="status-card ongoing" href="{{ url_for('browse', durum='suruyor') }}">
+      <span class="status-num">{{ n_ongoing }}</span>
+      <span><strong>Çevirisi devam edenler</strong><span class="small">Yeni bölümleri düzenli eklenen kitaplar</span></span>
+    </a>
+    <a class="status-card done" href="{{ url_for('browse', durum='tamam') }}">
+      <span class="status-num">{{ n_done }}</span>
+      <span><strong>Çevirisi tamamlananlar</strong><span class="small">Baştan sona Türkçe, bir oturuşta okunacaklar</span></span>
+    </a>
+  </div>
+  <h3 class="sub-head">Türler</h3>
+  <ul class="genre-tiles">
+    {% for g in top_genres %}
+    <li><a href="{{ url_for('browse', tur=g) }}">
+      <span class="tile-covers" aria-hidden="true">{% for slug in genre_covers[g] %}<img src="{{ url_for('cover', slug=slug) }}" alt="" loading="lazy" width="40" height="60">{% endfor %}</span>
+      <strong>{{ g }}</strong><span class="muted small">{{ genre_count[g] }} kitap</span>
+    </a></li>
+    {% endfor %}
+  </ul>
+</section>
 
 {% if waiting %}
 <section class="block">

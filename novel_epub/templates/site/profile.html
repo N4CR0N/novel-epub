@@ -1,13 +1,24 @@
 {% extends "base.html" %}
-{% block title %}{{ name }} | Kitaplık{% endblock %}
+{% block title %}{{ name }} | Kitaplık{% if me %}<script src="{{ asset('profile.js') }}"></script><script src="{{ asset('social.js') }}"></script>{% endif %}
+{% endblock %}
 {% block main %}
 <section class="profile-head">
-  {% with who=name, big=True %}{% include "_avatar.html" %}{% endwith %}
+  <div class="avatar-edit">
+    {% with who=name, big=True %}{% include "_avatar.html" %}{% endwith %}
+    {% if me %}
+    <label class="avatar-change" title="Profil fotoğrafını değiştir">
+      <input type="file" accept="image/*" data-avatar-upload="{{ url_for('upload_avatar') }}" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      <span class="sr">Fotoğraf değiştir</span>
+    </label>
+    {% endif %}
+  </div>
   <div class="profile-id">
     <h1>{{ name }}</h1>
     {% if info.bio %}<p class="bio">{{ info.bio }}</p>{% elif me %}<p class="muted">Henüz kendinden söz etmedin.</p>{% endif %}
     {% if info.joined %}<p class="muted small">{{ info.joined|date }} tarihinden beri okur</p>{% endif %}
     {% if me %}
+    <p class="error small" data-avatar-error hidden>Bu dosya yüklenemedi; bir JPG ya da PNG fotoğraf seç.</p>
     <details class="bio-edit">
       <summary>Profili düzenle</summary>
       <form method="post" action="{{ url_for('save_profile') }}">
@@ -15,6 +26,11 @@
         <textarea id="hakkinda" name="hakkinda" rows="2" maxlength="300">{{ info.bio }}</textarea>
         <button type="submit" class="button small-button">Kaydet</button>
       </form>
+      {% if has_avatar(name) %}
+      <form method="post" action="{{ url_for('delete_avatar') }}" data-confirm="Profil fotoğrafı kaldırılsın mı?">
+        <button type="submit" class="text-button">Profil fotoğrafını kaldır</button>
+      </form>
+      {% endif %}
     </details>
     {% endif %}
   </div>
@@ -73,7 +89,7 @@
   <ol class="profile-comments">
     {% for c in comments %}
     <li>
-      <p class="small"><a href="{{ url_for('read', slug=c.slug, index=c.chapter) if c.chapter else url_for('book', slug=c.slug) }}#yorum-{{ c.id }}"><strong>{{ titles.get(c.slug, c.slug) }}</strong>{% if c.chapter %}, Bölüm {{ c.chapter }}{% endif %}</a>
+      <p class="small"><a href="{{ url_for('book', slug=c.slug) }}#yorum-{{ c.id }}"><strong>{{ titles.get(c.slug, c.slug) }}</strong>{% if c.chapter %}, Bölüm {{ c.chapter }}{% endif %}</a>
         <span class="muted">{{ ago(c.t) }}</span></p>
       {% if c.spoiler %}<details class="spoiler"><summary>Spoiler içeriyor, görmek için dokun</summary><p class="comment-text">{{ c.body }}</p></details>
       {% else %}<p class="comment-text">{{ c.body }}</p>{% endif %}
@@ -104,4 +120,5 @@
   <p class="empty">{{ 'Henüz bir kitap okumadın.' if me else 'Henüz bir kitap okumadı.' }} <a href="{{ url_for('browse') }}">Kitaplara göz at</a>.</p>
   {% endif %}
 {% endif %}
+{% if me %}<script src="{{ asset('profile.js') }}"></script><script src="{{ asset('social.js') }}"></script>{% endif %}
 {% endblock %}

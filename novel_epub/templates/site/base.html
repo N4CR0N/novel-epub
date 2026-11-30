@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;0,7..72,700;1,7..72,400&family=Manrope:wght@400;500;600;700;800&display=swap">
+<link rel="icon" href="{{ asset('logo.svg') }}" type="image/svg+xml">
 <link rel="stylesheet" href="{{ asset('site.css') }}">
 <script src="{{ asset('theme.js') }}"></script>
 </head>
@@ -17,7 +18,7 @@
 {% block header %}
 <header class="top">
   <div class="top-in">
-    <a class="brand" href="{{ url_for('home') }}"><span class="brand-mark" aria-hidden="true">K</span>Kitaplık</a>
+    <a class="brand" href="{{ url_for('home') }}">{% include "_logo.html" %}Kitaplık</a>
     <nav class="top-nav" aria-label="Ana menü">
       <a href="{{ url_for('home') }}"{% if nav == 'home' %} aria-current="page"{% endif %}>Ana sayfa</a>
       <a href="{{ url_for('browse') }}"{% if nav == 'browse' %} aria-current="page"{% endif %}>Kitaplar</a>

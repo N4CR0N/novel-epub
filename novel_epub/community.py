@@ -25,6 +25,8 @@ CREATE INDEX IF NOT EXISTS comments_user ON comments (user);
 CREATE TABLE IF NOT EXISTS likes (comment INTEGER, user TEXT, PRIMARY KEY (comment, user));
 CREATE TABLE IF NOT EXISTS reads (user TEXT, slug TEXT, chapter INTEGER, t INTEGER, PRIMARY KEY (user, slug, chapter));
 CREATE TABLE IF NOT EXISTS profiles (user TEXT PRIMARY KEY, bio TEXT NOT NULL DEFAULT '', joined INTEGER);
+CREATE TABLE IF NOT EXISTS admins (user TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS picks (slug TEXT PRIMARY KEY, note TEXT NOT NULL DEFAULT '', user TEXT, t INTEGER);
 """
 
 
@@ -180,13 +182,17 @@ class Community:
             count = db.execute("SELECT COUNT(*) FROM likes WHERE comment = ?", (cid,)).fetchone()[0]
             return on, count
 
-    def comments(self, slug: str, chapter: int, viewer: str, order: str = "new") -> list[dict]:
-        """Ana yorumlar (yanıtlarıyla). order: new (yeni) | top (çok beğenilen)."""
+    def comments(self, slug: str, chapter: int | None, viewer: str, order: str = "new") -> list[dict]:
+        """Ana yorumlar (yanıtlarıyla). chapter None: kitabın bütün yorumları. order: new | top (çok beğenilen)."""
+        sql = ("SELECT c.*, (SELECT COUNT(*) FROM likes l WHERE l.comment = c.id) AS likes, "
+               "EXISTS (SELECT 1 FROM likes l WHERE l.comment = c.id AND l.user = ?) AS liked "
+               "FROM comments c WHERE slug = ?")
+        args: tuple = (viewer, slug)
+        if chapter is not None:
+            sql += " AND chapter = ?"
+            args += (int(chapter),)
         with self._db() as db:
-            rows = [dict(r) for r in db.execute(
-                "SELECT c.*, (SELECT COUNT(*) FROM likes l WHERE l.comment = c.id) AS likes, "
-                "EXISTS (SELECT 1 FROM likes l WHERE l.comment = c.id AND l.user = ?) AS liked "
-                "FROM comments c WHERE slug = ? AND chapter = ? ORDER BY t", (viewer, slug, int(chapter)))]
+            rows = [dict(r) for r in db.execute(sql + " ORDER BY t", args)]
         top = [r for r in rows if not r["parent"]]
         by_id = {r["id"]: r for r in top}
         for r in top:
@@ -222,3 +228,27 @@ class Community:
             args = (user,)
         with self._db() as db:
             return [dict(r) for r in db.execute(sql + " ORDER BY t DESC LIMIT ?", (*args, limit))]
+
+    # --- yöneticiler ve çevirmenin seçimi --------------------------------------------------------------------
+    def set_admin(self, user: str, on: bool = True) -> None:
+        if on:
+            self._write("INSERT OR IGNORE INTO admins (user) VALUES (?)", (user,))
+        else:
+            self._write("DELETE FROM admins WHERE user = ?", (user,))
+
+    def is_admin(self, user: str | None) -> bool:
+        if not user:
+            return False
+        with self._db() as db:
+            return db.execute("SELECT 1 FROM admins WHERE user = ?", (user,)).fetchone() is not None
+
+    def picks(self) -> list[dict]:
+        with self._db() as db:
+            return [dict(r) for r in db.execute("SELECT slug, note, user, t FROM picks ORDER BY t DESC")]
+
+    def set_pick(self, slug: str, user: str, on: bool, note: str = "") -> None:
+        if on:
+            self._write("INSERT OR REPLACE INTO picks (slug, note, user, t) VALUES (?, ?, ?, ?)",
+                        (slug, " ".join((note or "").split())[:280], user, int(time.time())))
+        else:
+            self._write("DELETE FROM picks WHERE slug = ?", (slug,))

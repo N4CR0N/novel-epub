@@ -1,1 +1,2 @@
-<span class="avatar{% if big %} big{% endif %}" style="--h: {{ hue(who) }}" aria-hidden="true">{{ who[:1]|upper }}</span>
+{% if has_avatar(who) %}<img class="avatar photo{% if big %} big{% endif %}" src="{{ url_for('avatar', name=who) }}" alt="" loading="lazy">
+{%- else %}<span class="avatar{% if big %} big{% endif %}" style="--h: {{ hue(who) }}" aria-hidden="true">{{ who[:1]|upper }}</span>{% endif %}
