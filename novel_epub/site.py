@@ -718,12 +718,14 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         out = []
         for slug in mstore.slugs():
             m = mstore.meta(slug) or {}
+            if (m.get("tr_qc") or {}).get("score", 5) < 3:
+                continue  # hazır Türkçesi kalite denetiminden geçmedi
             done = mstore.translated(slug)
             total = len(m.get("chapters") or [])
             out.append({"slug": slug, "title": m.get("title") or slug, "status": m.get("status") or "",
                         "year": m.get("year"), "genres": m.get("genres") or [], "authors": m.get("authors") or [],
                         "done": len(done), "total": total, "top": max(done) if done else 0,
-                        "pct": int(len(done) * 100 / total) if total else 0})
+                        "pct": int(len(done) * 100 / total) if total else 0, "rank": m.get("rank") or 10 ** 6})
         return out
     source_ratings = SourceRatings(data / "kaynak-puan.json", fetch_page)
     synopses = Synopses(data / "tanitim.json")
@@ -1237,7 +1239,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
             if p:
                 cont.append({**m, "at": p["chapter"], "t": p["t"]})
         cont.sort(key=lambda m: -m["t"])
-        return render_template("manga_home.html", mangas=sorted(mangas, key=lambda m: (-m["done"], m["title"])),
+        return render_template("manga_home.html", mangas=sorted(mangas, key=lambda m: (m["rank"], -m["done"], m["title"])),
                                cont=cont[:4], q=q, nav="manga")
 
     @app.get("/manga/<slug>")
@@ -1263,12 +1265,45 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         except Exception:  # görsel sunucusuna ulaşılamadı
             links = {"files": [], "full": []}
         url_of = dict(zip(links.get("files") or [], links.get("full") or []))
-        pages = [{"url": url_of.get(p["file"], ""), "bubbles": p["bubbles"]} for p in data["pages"]]
+        stored = data["pages"]
+        if not stored and data.get("source") == "tr":  # hazır Türkçe: sayfalar olduğu gibi (künye işaretliyse gizli)
+            hide = set(data.get("skip_files") or [])
+            stored = [{"file": f, "skip": f in hide, "items": []} for f in links.get("files") or []]
+        pages = []
+        for p in stored:
+            if p.get("skip"):
+                continue  # çeviri grubunun künye/bağış sayfası
+            items = p.get("items")
+            if items is None:  # eski biçim: yalnız kutu
+                items = [{**b, "area": [b["box"][0] / 10, b["box"][1] / 10, (b["box"][2] - b["box"][0]) / 10,
+                                        (b["box"][3] - b["box"][1]) / 10]} for b in p.get("bubbles") or []]
+            pages.append({"url": url_of.get(p["file"], ""), "items": items})
         done = sorted(mstore.translated(slug))
         prev_i = max((i for i in done if i < index), default=None)
         next_i = min((i for i in done if i > index), default=None)
         return render_template("manga_read.html", m=m, slug=slug, ch=data, pages=pages, prev_i=prev_i, next_i=next_i,
-                               missing=not url_of, nav="manga")
+                               missing=not url_of, ready_made=data.get("source") == "tr", nav="manga")
+
+    @app.get("/manga-yama/<slug>/<int:index>/<name>")
+    def manga_patch(slug: str, index: int, name: str):
+        if not re.fullmatch(r"\d{3}-\d{2}\.webp", name) or not mstore.meta(slug):
+            abort(404)
+        f = mstore.root / slug / "yama" / f"{index:05d}" / name
+        if not f.exists():
+            abort(404)
+        resp = send_file(f.resolve(), mimetype="image/webp", max_age=30 * 86400)
+        resp.headers["Cache-Control"] = "private, max-age=2592000"
+        return resp
+
+    @app.get("/api/manga-bolumler/<slug>")
+    def manga_chapter_list(slug: str):
+        """Okuyucudaki bölüm seçici: [[sıra, başlık, hazır]]."""
+        m = mstore.meta(slug)
+        if not m:
+            abort(404)
+        done = mstore.translated(slug)
+        return jsonify([[c["index"], f"Bölüm {c['number']}" + (f": {c['title']}" if c.get("title") else ""),
+                         1 if c["index"] in done else 0] for c in m.get("chapters") or []])
 
     @app.post("/api/manga-ilerleme")
     def manga_progress():
