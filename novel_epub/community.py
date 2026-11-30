@@ -80,6 +80,16 @@ class Community:
             return {r[0]: r[1] for r in db.execute(
                 "SELECT slug, COUNT(*) FROM reads WHERE user = ? GROUP BY slug", (user,))}
 
+    def reader_counts(self) -> dict[str, int]:
+        """Kitap → en az bir bölümünü okuyan kişi sayısı."""
+        with self._db() as db:
+            return {r[0]: r[1] for r in db.execute("SELECT slug, COUNT(DISTINCT user) FROM reads GROUP BY slug")}
+
+    def comment_counts(self) -> dict[str, int]:
+        with self._db() as db:
+            return {r[0]: r[1] for r in db.execute(
+                "SELECT slug, COUNT(*) FROM comments WHERE deleted = 0 GROUP BY slug")}
+
     # --- favoriler ve puanlar -------------------------------------------------------------------------------
     def toggle_favorite(self, user: str, slug: str) -> bool:
         with self._lock, self._db() as db:

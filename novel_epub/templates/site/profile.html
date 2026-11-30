@@ -26,25 +26,47 @@
   </ul>
 </section>
 
-{% set tabs = [('okuduklari', 'Okudukları' if not me else 'Okuduklarım', history|length),
-               ('favoriler', 'Favoriler', favs|length),
-               ('okuyacaklari', 'Okuyacaklarım' if me else 'Okuyacakları', saved|length),
-               ('yorumlar', 'Yorumlar', comments|length)] %}
+{% set tabs = [('okuduklari', 'Okudukları' if not me else 'Okuduklarım'), ('favoriler', 'Favoriler'),
+               ('okuyacaklari', 'Okuyacaklarım' if me else 'Okuyacakları'), ('yorumlar', 'Yorumlar')] %}
 <nav class="tabs" aria-label="Profil bölümleri">
-  {% for key, label, n in tabs %}
-  <a href="?sekme={{ key }}"{% if tab == key %} aria-current="page"{% endif %}>{{ label }} <span class="muted">{{ n }}</span></a>
+  {% for key, label in tabs %}
+  <a href="{{ url_for('profile', name=name, sekme=key) }}"{% if tab == key %} aria-current="page"{% endif %}>{{ label }} <span class="muted">{{ counts[key] }}</span></a>
   {% endfor %}
 </nav>
+
+{% if tab != 'yorumlar' and (genres or picked) %}
+<details class="filter-box"{% if picked or status %} open{% endif %}>
+  <summary>Filtrele{% set n = picked|length + (1 if status else 0) %}{% if n %} <span class="count">{{ n }} seçili</span>{% endif %}</summary>
+  <div class="filter-box-in">
+    <p class="small muted">Çeviri durumu</p>
+    <ul class="chips">
+      <li><a class="chip{% if not status %} on{% endif %}" href="{{ link(durum='') }}">Hepsi</a></li>
+      {% for k, label in STATUS_NAMES.items() %}
+      <li><a class="chip{% if status == k %} on{% endif %}" href="{{ link(durum=k) }}">{{ label }}</a></li>
+      {% endfor %}
+    </ul>
+    <p class="small muted">Türler (birden çok seçersen hepsini taşıyanlar kalır)</p>
+    <ul class="chips">
+      {% for g in genres %}
+      {% set on = g in picked %}
+      <li><a class="chip{% if on %} on{% endif %}" aria-pressed="{{ 'true' if on else 'false' }}"
+             href="{{ link(tur=(picked|reject('equalto', g)|list) if on else (picked + [g])) }}">{{ g }} <span class="muted">{{ genre_count[g] }}</span></a></li>
+      {% endfor %}
+    </ul>
+    {% if picked or status %}<p><a class="small" href="{{ url_for('profile', name=name, sekme=tab) }}">Filtreyi temizle</a></p>{% endif %}
+  </div>
+</details>
+{% endif %}
 
 {% if tab == 'favoriler' %}
   {% if favs %}
   <ul class="shelf">{% for b in favs %}{% with at=None %}{% include "_card.html" %}{% endwith %}{% endfor %}</ul>
-  {% else %}<p class="empty">{{ 'Kitap sayfasındaki "Favorilere ekle" düğmesiyle beğendiğin kitapları burada toplayabilirsin.' if me else 'Henüz favori kitap yok.' }}</p>{% endif %}
+{% elif picked or status %}<p class="empty">Bu filtreye uyan kitap yok.</p>{% else %}<p class="empty">{{ 'Kitap sayfasındaki "Favorilere ekle" düğmesiyle beğendiğin kitapları burada toplayabilirsin.' if me else 'Henüz favori kitap yok.' }}</p>{% endif %}
 
 {% elif tab == 'okuyacaklari' %}
   {% if saved %}
   <ul class="shelf">{% for b in saved %}{% with at=None %}{% include "_card.html" %}{% endwith %}{% endfor %}</ul>
-  {% else %}<p class="empty">{{ 'Kitap sayfasındaki "Okuyacaklarıma ekle" düğmesiyle buraya kitap ekleyebilirsin.' if me else 'Liste boş.' }}</p>{% endif %}
+{% elif picked or status %}<p class="empty">Bu filtreye uyan kitap yok.</p>{% else %}<p class="empty">{{ 'Kitap sayfasındaki "Okuyacaklarıma ekle" düğmesiyle buraya kitap ekleyebilirsin.' if me else 'Liste boş.' }}</p>{% endif %}
 
 {% elif tab == 'yorumlar' %}
   {% if comments %}
@@ -78,7 +100,7 @@
     </li>
     {% endfor %}
   </ul>
-  {% else %}
+  {% elif picked or status %}<p class="empty">Bu filtreye uyan kitap yok.</p>{% else %}
   <p class="empty">{{ 'Henüz bir kitap okumadın.' if me else 'Henüz bir kitap okumadı.' }} <a href="{{ url_for('browse') }}">Kitaplara göz at</a>.</p>
   {% endif %}
 {% endif %}

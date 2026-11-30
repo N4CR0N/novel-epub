@@ -38,7 +38,12 @@ GENRES_TR = {
 }
 ORIGINS = {"cin": "Çin", "kore": "Kore", "japon": "Japon"}
 SORTS = {"guncel": "Son güncellenen", "oran": "Çeviri oranı", "bolum": "Bölüm sayısı", "ad": "Ada göre (A-Z)",
-         "yeni": "Kitaplığa yeni eklenen", "puan": "Okur puanı", "favori": "En çok favorilenen"}
+         "yeni": "Kitaplığa yeni eklenen", "puan": "En yüksek puan", "populer": "En popüler",
+         "favori": "En çok favorilenen"}
+LANGS_TR = {"Chinese Novel": "Çince", "Korean Novel": "Korece", "Japanese Novel": "Japonca", "English Novel": "İngilizce",
+            "Chinese": "Çince", "Korean": "Korece", "Japanese": "Japonca", "English": "İngilizce"}
+WORK_STATUS = {"ongoing": "Yazılmaya devam ediyor", "completed": "Tamamlandı", "complete": "Tamamlandı",
+               "hiatus": "Ara verildi"}
 STATUS_NAMES = {"suruyor": "Çevriliyor", "tamam": "Çevirisi tamamlandı", "yarim": "Sırası gelince sürecek",
                 "sirada": "Sırada"}
 
@@ -363,9 +368,126 @@ def browse_books(books: list[dict], status: str = "", genres: list[str] | None =
         out = [b for b in out if ql in b["title"].lower() or ql in b["author"].lower()]
     keys = {"guncel": lambda b: -b["last"], "oran": lambda b: (-b["pct"], -b["done"]),
             "bolum": lambda b: -b["total"], "ad": lambda b: b["title"].lower(), "yeni": lambda b: -b["added"],
-            "puan": lambda b: (-b.get("rating", 0), -b.get("votes", 0)), "favori": lambda b: -b.get("favs", 0)}
+            "puan": lambda b: (-b.get("score", 0), -b.get("score_n", 0)), "favori": lambda b: -b.get("favs", 0),
+            "populer": lambda b: -popularity(b)}
     out.sort(key=keys.get(sort, keys["guncel"]))
     return out
+
+
+RATING_MAX_AGE = 7 * 86400
+SOURCE_WEIGHT = 20  # kaynak sitenin puanı, birleşik puanda 20 okur oyu sayılır
+
+
+def parse_rating(html: str) -> tuple[float, int] | None:
+    """Kaynak sitenin kitap sayfasındaki okur puanı → (5 üzerinden puan, oy sayısı).
+    Önce schema.org aggregateRating (freewebnovel ve çoğu site), sonra novelfull düzeni (10 üzerinden)."""
+    m = re.search(r'"aggregateRating"\s*:\s*\{([^{}]*)\}', html or "")
+    if m:
+        body = m.group(1)
+
+        def num(key: str) -> float | None:
+            k = re.search(rf'"{key}"\s*:\s*"?([\d.]+)', body)
+            return float(k.group(1)) if k else None
+
+        value, best, count = num("ratingValue"), num("bestRating") or 5.0, num("ratingCount") or num("reviewCount")
+        if value is not None and best:
+            return round(value / best * 5, 2), int(count or 0)
+    m = re.search(r'id="rateVal"\s+value="([\d.]+)"', html or "")
+    if m:
+        c = re.search(r'<span>(\d+)</span>\s*ratings', html)
+        return round(float(m.group(1)) / 2, 2), int(c.group(1)) if c else 0
+    return None
+
+
+_INFO_KEYS = {"alternative names": "alt", "author": "author", "status": "status", "source": "source",
+              "original language": "lang"}
+
+
+def parse_info(html: str) -> dict:
+    """Kaynak sayfasındaki künye: diğer adlar, yazar(lar), orijinal eser durumu, dil, İngilizce çeviren."""
+    import html as htmlmod
+
+    found: dict[str, str] = {}
+    pats = (r'title="([A-Za-z ]+)"></span>\s*<div class="right">(.*?)</div>',  # freewebnovel / libread
+            r'<h3>([A-Za-z ]+):</h3>(.*?)</div>')  # novelfull
+    for pat in pats:
+        for m in re.finditer(pat, html or "", re.S):
+            key = _INFO_KEYS.get(m.group(1).strip().lower())
+            if key and key not in found:
+                text = htmlmod.unescape(re.sub(r"<[^>]+>", "", m.group(2)))
+                found[key] = " ".join(text.split())[:300]
+    out: dict = {}
+    if found.get("alt"):
+        out["alt"] = [a.strip() for a in found["alt"].split(",") if a.strip()][:8]
+    if found.get("author"):
+        out["authors"] = [a.strip() for a in found["author"].split(",") if a.strip()][:4]
+    for k in ("status", "source", "lang"):
+        if found.get(k):
+            out[k] = found[k]
+    return out
+
+
+class SourceRatings:
+    """Kitabın indirildiği sitedeki okur puanı (haftada bir yenilenir; site-veri/kaynak-puan.json)."""
+
+    def __init__(self, path: Path, fetch_page=None):
+        self.path = Path(path)
+        self.fetch_page = fetch_page
+        self._lock = threading.Lock()
+        self._busy = False
+        self._checked = 0.0
+
+    def get(self) -> dict:
+        try:
+            return json.loads(self.path.read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def refresh(self, books: list[tuple[str, str]], wait: float = 3.0) -> None:
+        """Eskimiş kayıtları sırayla yeniler (siteyi yormamak için istek arası bekleme)."""
+        if not self.fetch_page:
+            return
+        now = time.time()
+        stale = [(slug, url) for slug, url in books
+                 if url and now - self.get().get(slug, {}).get("t", 0) > RATING_MAX_AGE]
+        for k, (slug, url) in enumerate(stale):
+            if k:
+                time.sleep(wait)
+            try:
+                page = self.fetch_page(url) or ""
+                got, info = parse_rating(page), parse_info(page)
+            except Exception:  # site erişilemezse bir sonraki yenilemede denenir
+                got, info = None, {}
+            with self._lock:
+                d = self.get()
+                d[slug] = {**d.get(slug, {}), "t": int(time.time())}
+                if got:
+                    d[slug].update(score=got[0], count=got[1])
+                if info:
+                    d[slug]["info"] = info
+                d[slug]["site"] = re.sub(r"^www\.", "", url.split("/")[2]) if "//" in url else ""
+                _write_json(self.path, d)
+
+    def refresh_async(self, books: list[tuple[str, str]]) -> None:
+        if self._busy or not self.fetch_page or time.time() - self._checked < 600:
+            return
+        self._busy, self._checked = True, time.time()
+
+        def run():
+            try:
+                self.refresh(books)
+            finally:
+                self._busy = False
+
+        threading.Thread(target=run, daemon=True).start()
+
+
+def popularity(b: dict) -> float:
+    """Popülerlik: kaynak sitedeki oy sayısı (logaritmik) + buradaki okur, favori, puan, yorum."""
+    import math
+
+    return (math.log10(b.get("src_count", 0) + 1) * 10 + b.get("readers", 0) * 4 + b.get("favs", 0) * 5
+            + b.get("votes", 0) * 2 + b.get("ncomments", 0))
 
 
 class PrefixMiddleware:
@@ -403,7 +525,7 @@ def _client_ip() -> str:
 
 
 def create_app(library: Path, data: Path, queue_file: Path | None = None, secure: bool = False,
-               fetch_cover=None) -> Flask:
+               fetch_cover=None, fetch_page=None) -> Flask:
     base = Path(__file__).parent
     app = Flask(__name__, template_folder=str(base / "templates" / "site"), static_folder=str(base / "static" / "site"),
                 static_url_path="/static")
@@ -421,6 +543,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     progress = Progress(data / "ilerleme.json")
     shelf_store = Shelf(data / "liste.json")
     social = Community(data / "topluluk.db")
+    source_ratings = SourceRatings(data / "kaynak-puan.json", fetch_page)
     covers = data / "kapak"
     fails: dict[str, list[float]] = {}
     cover_lock = threading.Lock()
@@ -442,12 +565,23 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         return {"user": session.get("user")}
 
     def all_books() -> list[dict]:
-        """Kitaplar + okur puanı ve favori sayısı (kartlarda gösterilir)."""
+        """Kitaplar + puan (kaynak site + buradaki okurlar), favori, okur ve yorum sayısı."""
         books = lib.books()
-        rates, favs = social.ratings(), social.favorite_counts()
+        rates, favs, src = social.ratings(), social.favorite_counts(), source_ratings.get()
+        readers, ncomments = social.reader_counts(), social.comment_counts()
         for b in books:
             b["rating"], b["votes"] = rates.get(b["slug"], (0, 0))
             b["favs"] = favs.get(b["slug"], 0)
+            b["readers"], b["ncomments"] = readers.get(b["slug"], 0), ncomments.get(b["slug"], 0)
+            s_ = src.get(b["slug"], {})
+            b["src_score"], b["src_count"], b["src_site"] = s_.get("score"), s_.get("count", 0), s_.get("site", "")
+            b["info"] = s_.get("info", {})
+            # Birleşik puan: kaynak puanı SOURCE_WEIGHT oy gibi, buradaki her oy bir oy.
+            w = SOURCE_WEIGHT if b["src_score"] else 0
+            n = w + b["votes"]
+            b["score"] = round(((b["src_score"] or 0) * w + b["rating"] * b["votes"]) / n, 1) if n else 0
+            b["score_n"] = b["src_count"] + b["votes"]
+        source_ratings.refresh_async([(b["slug"], (lib.meta(b["slug"]) or {}).get("url", "")) for b in books])
         return books
 
     def back_to(slug: str, chapter: int, anchor: str = "yorumlar") -> Response:
@@ -456,7 +590,8 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     app.jinja_env.filters["num"] = lambda n: f"{int(n or 0):,}".replace(",", ".")
     # Listede numara ayrı sütunda: başlıktaki "Bölüm 12:" tekrarını at.
     app.jinja_env.filters["short"] = lambda t: re.sub(r"^\s*(Bölüm|Chapter)\s*\d+\s*[:.\-–—]?\s*", "", t or "") or t
-    app.jinja_env.globals.update(STATUS_NAMES=STATUS_NAMES, ORIGINS=ORIGINS, SORTS=SORTS, hue=_hue)
+    app.jinja_env.globals.update(STATUS_NAMES=STATUS_NAMES, ORIGINS=ORIGINS, SORTS=SORTS, hue=_hue,
+                                 LANGS_TR=LANGS_TR, WORK_STATUS=WORK_STATUS)
     app.jinja_env.filters["date"] = lambda ts: datetime.fromtimestamp(ts).strftime("%d.%m.%Y") if ts else ""
     app.jinja_env.filters["pct"] = lambda b: "<%1" if b["done"] and not b["pct"] else f"%{b['pct']}"
 
@@ -554,9 +689,10 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         hero = (active or sorted(shelf, key=lambda b: -b["last"]) or [None])[0]
         hero_at = (mine.get(hero["slug"]) or {}).get("chapter") if hero else None
         hero_first = lib.first_ready(hero["slug"]) if hero and not hero_at else None
-        longest = sorted(shelf, key=lambda b: -b["done"])[:5]
+        popular = sorted(shelf, key=lambda b: -popularity(b))[:6]
+        top_rated = sorted([b for b in shelf if b["score"]], key=lambda b: (-b["score"], -b["score_n"]))[:12]
         return render_template("home.html", shelf=shelf, waiting=waiting, cont=cont[:4], active=active,
-                               hero=hero, hero_at=hero_at, hero_first=hero_first, longest=longest,
+                               hero=hero, hero_at=hero_at, hero_first=hero_first, popular=popular, top_rated=top_rated,
                                today=sum(b.get("day", 0) for b in books),
                                finished=finished[:12], recent=lib.recent(8), top_genres=top_genres,
                                ongoing=[b for b in shelf if b["status"] in ("suruyor", "yarim")],
@@ -610,10 +746,30 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         favs = [books[k] for k in social.favorites(name) if k in books]
         saved = [books[k] for k in shelf_store.get(name) if k in books]
         comments = social.recent_comments(30, user=name)
+        tab = request.args.get("sekme", "okuduklari")
+        picked = [g for g in request.args.getlist("tur") if g]
+        status = request.args.get("durum", "")
+        shown = {"okuduklari": history, "favoriler": favs, "okuyacaklari": saved}.get(tab, [])
+        genre_count: dict[str, int] = {}
+        for b in shown:
+            for g in b["genre_list"]:
+                genre_count[g] = genre_count.get(g, 0) + 1
+
+        def keep(lst: list[dict]) -> list[dict]:
+            return [b for b in lst if all(g in b["genre_list"] for g in picked) and (not status or b["status"] == status)]
+
+        def link(**change):
+            params = {"sekme": tab, "tur": picked, "durum": status}
+            params.update(change)
+            return url_for("profile", name=name, **{k: v for k, v in params.items() if v})
+
         return render_template("profile.html", name=name, me=name == session["user"], info=social.profile(name),
-                               history=history, favs=favs, saved=saved, comments=comments,
-                               titles={k: b["title"] for k, b in books.items()}, nav="profile",
-                               tab=request.args.get("sekme", "okuduklari"))
+                               history=keep(history), favs=keep(favs), saved=keep(saved), comments=comments,
+                               counts={"okuduklari": len(history), "favoriler": len(favs), "okuyacaklari": len(saved),
+                                       "yorumlar": len(comments)},
+                               titles={k: b["title"] for k, b in books.items()}, nav="profile", tab=tab,
+                               picked=picked, status=status, link=link,
+                               genres=sorted(genre_count, key=lambda g: (-genre_count[g], g)), genre_count=genre_count)
 
     @app.post("/profil")
     def save_profile():
@@ -800,6 +956,14 @@ def _fetch_cover(url: str) -> bytes | None:
     return None
 
 
+def _fetch_page(url: str) -> str:
+    """Kaynak sitenin kitap sayfası (puan ve künye için; haftada bir)."""
+    from curl_cffi import requests as cr
+
+    r = cr.get(url, impersonate="chrome", timeout=25)
+    return r.text if r.status_code == 200 else ""
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m novel_epub.site", description="Kişisel okuma sitesi")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -823,7 +987,8 @@ def main(argv: list[str] | None = None) -> None:
         return
     from werkzeug.serving import run_simple
 
-    app = create_app(Path(a.kutuphane), Path(a.veri), Path(a.sira) if a.sira else None, a.guvenli, _fetch_cover)
+    app = create_app(Path(a.kutuphane), Path(a.veri), Path(a.sira) if a.sira else None, a.guvenli, _fetch_cover,
+                     _fetch_page)
     wsgi = PrefixMiddleware(app, a.onek) if a.onek else app
     print(f"Okuma sitesi: http://{a.host}:{a.port}{a.onek}/  ({datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC)")
     run_simple(a.host, a.port, wsgi, threaded=True, use_reloader=False)
