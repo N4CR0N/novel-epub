@@ -13,7 +13,7 @@
       <h1>{{ b.title }}</h1>
       {% set info = b.info or {} %}
       {% if info.alt %}<p class="alt-names">{{ info.alt|join(' · ') }}</p>{% endif %}
-      {% if b.author %}<p class="muted">{{ (info.authors or [b.author])|join(', ') }}{% if b.origin %}, {{ ORIGINS[b.origin] }} romanı{% endif %}</p>{% endif %}
+      {% if authors_of(b) %}<p class="muted author-line">{% for a in authors_of(b) %}<a href="{{ url_for('author', name=a) }}">{{ a }}</a>{{ ', ' if not loop.last }}{% endfor %}{% if b.origin %}, {{ ORIGINS[b.origin] }} romanı{% endif %}</p>{% endif %}
       <p class="book-state state-{{ b.status }}">
         {%- if b.status == 'suruyor' %}Şu an çevriliyor, son bölüm {{ ago(b.last) }} eklendi
         {%- elif b.status == 'tamam' %}Çevirisi tamamlandı
@@ -92,9 +92,13 @@
     </div>
     <dl class="facts">
       {% if info.alt %}<div><dt>Diğer adları</dt><dd>{{ info.alt|join(', ') }}</dd></div>{% endif %}
-      {% if info.authors or b.author %}<div><dt>Yazar</dt><dd>{{ (info.authors or [b.author])|join(', ') }}</dd></div>{% endif %}
+      {% if authors_of(b) %}<div><dt>Yazar</dt><dd>{% for a in authors_of(b) %}<a href="{{ url_for('author', name=a) }}">{{ a }}</a>{{ ', ' if not loop.last }}{% endfor %}</dd></div>{% endif %}
       {% if info.lang or b.origin %}<div><dt>Orijinal dil</dt><dd>{{ LANGS_TR.get(info.lang, info.lang) if info.lang else ORIGINS[b.origin] }}</dd></div>{% endif %}
-      {% if info.status %}<div><dt>Orijinal eser</dt><dd>{{ WORK_STATUS.get(info.status|lower, info.status) }}</dd></div>{% endif %}
+      {% if info.status %}<div><dt>Orijinal eser</dt><dd>{{ WORK_STATUS.get(info.status|lower, info.status) }}
+        {%- if info.updated_year and b.work_done %}<span class="muted"> · son bölümü {{ info.updated_year }} civarında yayımlandı</span>
+        {%- elif info.updated_year %}<span class="muted"> · son güncelleme {{ info.updated_year }}</span>{% endif %}</dd></div>{% endif %}
+      {% if info.more %}<div><dt>Yazarın diğer kitapları</dt><dd>{{ info.more|reject('equalto', b.title)|list|join(', ') or '—' }}
+        <a class="small" href="{{ url_for('author', name=authors_of(b)[0]) }}">Yazar sayfası</a></dd></div>{% endif %}
       <div><dt>Bölüm</dt><dd>{{ b.total|num }} ({{ b.done|num }} Türkçe)</dd></div>
       {% if b.genre_list %}<div><dt>Türler</dt><dd>{{ b.genre_list|join(', ') }}</dd></div>{% endif %}
     </dl>

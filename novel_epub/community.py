@@ -34,10 +34,19 @@ CREATE TABLE IF NOT EXISTS notices (id INTEGER PRIMARY KEY AUTOINCREMENT, user T
   t INTEGER, read INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS notices_user ON notices (user, read);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, slug TEXT, chapter INTEGER, para INTEGER,
+  kind TEXT, quote TEXT, note TEXT, t INTEGER, status TEXT NOT NULL DEFAULT 'acik');
+CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, topic TEXT, body TEXT, t INTEGER,
+  reply TEXT NOT NULL DEFAULT '', replied INTEGER, status TEXT NOT NULL DEFAULT 'acik');
 """
 
 
 STATUSES = {"okuyor": "Okuyorum", "okuyacak": "Okuyacağım", "bitirdi": "Bitirdim", "birakti": "Bıraktım"}
+
+
+REPORT_KINDS = {"ceviri": "Yanlış çeviri", "yazim": "Yazım / dil hatası", "ingilizce": "İngilizce kalmış",
+                "eksik": "Eksik ya da tekrarlanan yer", "ad": "Ad / terim tutarsız", "diger": "Diğer"}
+FEEDBACK_TOPICS = {"oneri": "Öneri", "hata": "Sitede hata", "kitap": "Kitap isteği", "diger": "Diğer"}
 
 
 class CommentError(ValueError):
@@ -368,3 +377,62 @@ class Community:
 
     def mark_notices_read(self, user: str) -> None:
         self._write("UPDATE notices SET read = 1 WHERE user = ? AND read = 0", (user,))
+
+    # --- hata bildirimi (bölüm içinde) ve geri bildirim ------------------------------------------------------------
+    def _recent(self, db, table: str, user: str, seconds: int) -> int:
+        return db.execute(f"SELECT COUNT(*) FROM {table} WHERE user = ? AND t > ?", (user, int(time.time()) - seconds)).fetchone()[0]
+
+    def add_report(self, user: str, slug: str, chapter: int, para: int, kind: str, quote: str, note: str) -> int:
+        if kind not in REPORT_KINDS:
+            raise CommentError("Hata türünü seç.")
+        quote, note = (quote or "").strip()[:600], (note or "").strip()[:1000]
+        with self._lock, self._db() as db:
+            if self._recent(db, "reports", user, 60) >= 10 or self._recent(db, "reports", user, 86400) >= 200:
+                raise CommentError("Çok sık bildirim gönderdin; biraz sonra yeniden dene.")
+            cur = db.execute("INSERT INTO reports (user, slug, chapter, para, kind, quote, note, t) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                             (user, slug, int(chapter), int(para), kind, quote, note, int(time.time())))
+            return int(cur.lastrowid)
+
+    def reports(self, status: str = "acik", limit: int = 200) -> list[dict]:
+        with self._db() as db:
+            return [dict(r) for r in db.execute(
+                "SELECT * FROM reports WHERE status = ? ORDER BY t DESC LIMIT ?", (status, limit))]
+
+    def set_report(self, rid: int, status: str) -> None:
+        self._write("UPDATE reports SET status = ? WHERE id = ?", (status, rid))
+
+    def add_feedback(self, user: str, topic: str, body: str) -> int:
+        body = (body or "").strip()
+        if topic not in FEEDBACK_TOPICS:
+            raise CommentError("Konuyu seç.")
+        if not body:
+            raise CommentError("Mesaj boş olamaz.")
+        with self._lock, self._db() as db:
+            if self._recent(db, "feedback", user, 3600) >= 10:
+                raise CommentError("Bir saatte en çok 10 mesaj gönderebilirsin.")
+            cur = db.execute("INSERT INTO feedback (user, topic, body, t) VALUES (?, ?, ?, ?)",
+                             (user, topic, body[:3000], int(time.time())))
+            return int(cur.lastrowid)
+
+    def feedback(self, user: str | None = None, status: str | None = None, limit: int = 200) -> list[dict]:
+        sql, args = "SELECT * FROM feedback WHERE 1 = 1", []
+        if user:
+            sql += " AND user = ?"
+            args.append(user)
+        if status:
+            sql += " AND status = ?"
+            args.append(status)
+        with self._db() as db:
+            return [dict(r) for r in db.execute(sql + " ORDER BY t DESC LIMIT ?", (*args, limit))]
+
+    def reply_feedback(self, fid: int, reply: str) -> None:
+        self._write("UPDATE feedback SET reply = ?, replied = ?, status = 'yanitlandi' WHERE id = ?",
+                    ((reply or "").strip()[:2000], int(time.time()), fid))
+
+    def close_feedback(self, fid: int) -> None:
+        self._write("UPDATE feedback SET status = 'kapali' WHERE id = ?", (fid,))
+
+    def open_counts(self) -> dict[str, int]:
+        with self._db() as db:
+            return {"reports": db.execute("SELECT COUNT(*) FROM reports WHERE status = 'acik'").fetchone()[0],
+                    "feedback": db.execute("SELECT COUNT(*) FROM feedback WHERE status = 'acik'").fetchone()[0]}

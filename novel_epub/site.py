@@ -24,7 +24,7 @@ from flask import Flask, Response, abort, jsonify, redirect, render_template, re
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from .cleaner import clean_output_paragraphs
-from .community import STATUSES, Community, CommentError
+from .community import FEEDBACK_TOPICS, REPORT_KINDS, STATUSES, Community, CommentError
 
 GENRES_TR = {
     "action": "Aksiyon", "adventure": "Macera", "fantasy": "Fantastik", "drama": "Dram", "martial arts": "Dövüş Sanatları",
@@ -374,6 +374,7 @@ def browse_books(books: list[dict], status: str = "", genres: list[str] | None =
 
 
 RATING_MAX_AGE = 7 * 86400
+INFO_VERSION = 2  # künyeye yeni alan eklenince artır: kayıtlar yeniden çekilir
 SOURCE_WEIGHT = 20  # kaynak sitenin puanı, birleşik puanda 20 okur oyu sayılır
 
 
@@ -423,6 +424,24 @@ def parse_info(html: str) -> dict:
     for k in ("status", "source", "lang"):
         if found.get(k):
             out[k] = found[k]
+    # Yazarın öbür kitapları (freewebnovel "Same Author", novelfull "More From Author"): yalnız adlar.
+    m = (re.search(r"Same Author</h3>(.*?)</ul>", html or "", re.S)
+         or re.search(r"More From Author</h4>(.*?)(?:<div class=\"list |$)", html or "", re.S))
+    if m:
+        block = m.group(1)[:20000]
+        more = []
+        for item in re.finditer(r'<a href="[^"]*"(?: class="con")? title="([^"]+)"', block):
+            title = htmlmod.unescape(item.group(1)).strip()
+            if title and title not in more:
+                more.append(title)
+        if more:
+            out["more"] = more[:12]
+    # Son güncelleme ("Updated 5 years ago"): tamamlanmış eserde aşağı yukarı bitiş yılı.
+    u = re.search(r"Updated\s+(\d+|an?|one)\s+(year|month|week|day|hour|minute)s?\s+ago", html or "", re.I)
+    if u:
+        n = 1 if u.group(1).lower() in ("a", "an", "one") else int(u.group(1))
+        days = n * {"year": 365, "month": 30, "week": 7, "day": 1}.get(u.group(2).lower(), 0)
+        out["updated_year"] = (datetime.now(timezone.utc) - __import__("datetime").timedelta(days=days)).year
     return out
 
 
@@ -447,8 +466,10 @@ class SourceRatings:
         if not self.fetch_page:
             return
         now = time.time()
+        have = self.get()
         stale = [(slug, url) for slug, url in books
-                 if url and now - self.get().get(slug, {}).get("t", 0) > RATING_MAX_AGE]
+                 if url and (now - have.get(slug, {}).get("t", 0) > RATING_MAX_AGE
+                             or have.get(slug, {}).get("v", 0) < INFO_VERSION)]
         for k, (slug, url) in enumerate(stale):
             if k:
                 time.sleep(wait)
@@ -459,7 +480,7 @@ class SourceRatings:
                 got, info = None, {}
             with self._lock:
                 d = self.get()
-                d[slug] = {**d.get(slug, {}), "t": int(time.time())}
+                d[slug] = {**d.get(slug, {}), "t": int(time.time()), "v": INFO_VERSION}
                 if got:
                     d[slug].update(score=got[0], count=got[1])
                 if info:
@@ -698,8 +719,13 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     @app.context_processor
     def current_user():
         u = session.get("user")
-        return {"user": u, "has_avatar": has_avatar, "is_admin": social.is_admin(u), "unread": social.unread_count(u),
-                "STATUSES": STATUSES}
+        admin = social.is_admin(u)
+        return {"user": u, "has_avatar": has_avatar, "is_admin": admin, "unread": social.unread_count(u),
+                "STATUSES": STATUSES, "REPORT_KINDS": REPORT_KINDS, "admin_open": sum(social.open_counts().values()) if admin else 0,
+                "authors_of": authors_of}
+
+    def authors_of(b: dict) -> list[str]:
+        return [a for a in ((b.get("info") or {}).get("authors") or [b.get("author") or ""]) if a]
 
     def all_books() -> list[dict]:
         """Kitaplar + puan (kaynak site + buradaki okurlar), favori, okur ve yorum sayısı."""
@@ -746,6 +772,9 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
             "form-action 'self'; base-uri 'none'")
         if request.endpoint not in ("static",):
             resp.headers.setdefault("Cache-Control", "no-store")
+        if secure:
+            resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+        resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
         return resp
 
     @app.before_request
@@ -1116,7 +1145,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         next_i = min((i for i in titles if i > index), default=None)
         mine = progress.get(session["user"]).get(slug)
         pos = mine["pos"] if mine and mine.get("chapter") == index else 0
-        ahead = sorted(i for i in titles if i > index)[:10]
+        ahead = sorted(i for i in titles if i > index)[:300]
         return render_template("read.html", b=b, ch=ch, prev_i=prev_i, next_i=next_i, pos=pos, last_i=max(titles),
                                offline_urls=[url_for("read", slug=slug, index=i) for i in ahead])
 
@@ -1156,6 +1185,101 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         resp.headers["Cache-Control"] = "private, max-age=2592000, immutable"
         return resp
 
+    # --- yazar sayfası --------------------------------------------------------------------------------------------
+    @app.get("/yazar/<path:name>")
+    def author(name: str):
+        books = all_books()
+        key = name.strip().lower()
+        mine = [b for b in books if key in (a.lower() for a in authors_of(b))]
+        if not mine:
+            abort(404)
+        names = []
+        for b in mine:
+            for a in authors_of(b):
+                if a not in names:
+                    names.append(a)
+        have = {b["title"].lower() for b in books}
+        others = []
+        for b in mine:
+            for t in (b.get("info") or {}).get("more", []):
+                if t.lower() not in have and t not in others:
+                    others.append(t)
+        return render_template("author.html", name=name, names=names, books=mine, others=others, nav="browse",
+                               mine=progress.get(session["user"]))
+
+    # --- hata bildirimi, geri bildirim, yönetim ------------------------------------------------------------------
+    @app.post("/api/hata")
+    def report_error():
+        d = request.get_json(silent=True) or {}
+        slug = str(d.get("kitap") or "")
+        try:
+            chapter, para = int(d.get("bolum") or 0), int(d.get("paragraf") or 0)
+        except (TypeError, ValueError):
+            abort(400)
+        if not lib.book(slug):
+            abort(400)
+        try:
+            social.add_report(session["user"], slug, chapter, para, str(d.get("tur") or ""),
+                              str(d.get("alinti") or ""), str(d.get("not") or ""))
+        except CommentError as e:
+            return jsonify(error=str(e)), 400
+        return jsonify(ok=True)
+
+    @app.route("/geri-bildirim", methods=["GET", "POST"])
+    def feedback_page():
+        error = sent = ""
+        if request.method == "POST":
+            try:
+                social.add_feedback(session["user"], request.form.get("konu", ""), request.form.get("mesaj", ""))
+                sent = "Mesajın ulaştı, teşekkürler. Yanıt gelince burada görünür."
+            except CommentError as e:
+                error = str(e)
+        return render_template("feedback.html", items=social.feedback(user=session["user"]), topics=FEEDBACK_TOPICS,
+                               error=error, sent=sent, nav="feedback")
+
+    def admin_only():
+        if not social.is_admin(session.get("user")):
+            abort(403)
+
+    @app.get("/yonetim")
+    def admin_page():
+        admin_only()
+        titles = {b["slug"]: b["title"] for b in lib.books()}
+        tab = request.args.get("sekme", "hatalar")
+        return render_template("admin.html", tab=tab, titles=titles, kinds=REPORT_KINDS, topics=FEEDBACK_TOPICS,
+                               reports=social.reports(request.args.get("durum", "acik")),
+                               feedback=social.feedback(status=request.args.get("durum") or None),
+                               users=sorted(users.names()), counts=social.open_counts(),
+                               new_user=session.pop("new_user", None), nav="admin")
+
+    @app.post("/yonetim/hata/<int:rid>")
+    def admin_report(rid: int):
+        admin_only()
+        social.set_report(rid, "duzeltildi" if request.form.get("durum") == "duzeltildi" else "kapali")
+        return redirect(url_for("admin_page", sekme="hatalar"))
+
+    @app.post("/yonetim/geri/<int:fid>")
+    def admin_feedback(fid: int):
+        admin_only()
+        if request.form.get("yanit", "").strip() and not request.form.get("kapat"):
+            social.reply_feedback(fid, request.form["yanit"])
+        else:
+            social.close_feedback(fid)
+        return redirect(url_for("admin_page", sekme="geri"))
+
+    @app.post("/yonetim/kullanici")
+    def admin_add_user():
+        admin_only()
+        name = (request.form.get("ad") or "").strip()
+        if not re.fullmatch(r"[\w.\-]{2,30}", name) or name in users.names():
+            session["new_user"] = {"error": "Ad 2–30 harf/rakam olmalı ve kullanılmıyor olmalı."}
+        else:
+            pw = "-".join(secrets.token_urlsafe(4).lower().replace("_", "x").replace("-", "y") for _ in range(3))
+            users.add(name, pw)
+            social.touch(name)
+            session["new_user"] = {"name": name, "password": pw}
+        return redirect(url_for("admin_page", sekme="kullanicilar"))
+
     # --- telefona kurulum (PWA), çevrimdışı okuma, bildirimler -------------------------------------------------
     @app.get("/manifest.webmanifest")
     def manifest():
@@ -1190,7 +1314,8 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         endpoint = str(sub.get("endpoint") or "")
         if not vapid() or not push_endpoint_ok(endpoint):
             abort(400)
-        social.add_push(session["user"], endpoint, json.dumps(sub)[:2000], request.host_url.rstrip("/"))
+        # VAPID "sub" https ya da mailto olmalı (tünel arkasında istek http görünür)
+        social.add_push(session["user"], endpoint, json.dumps(sub)[:2000], "https://" + request.host)
         return jsonify(ok=True)
 
     @app.post("/api/push/iptal")
@@ -1249,6 +1374,21 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
                 elif 200 <= code < 300:
                     sent += 1
         return sent
+
+    @app.errorhandler(404)
+    @app.errorhandler(403)
+    @app.errorhandler(400)
+    @app.errorhandler(500)
+    def error_page(e):
+        code = getattr(e, "code", 500) or 500
+        if request.path.startswith("/api/"):
+            return jsonify(error=code), code
+        texts = {404: ("Burada bir şey yok", "Aradığın sayfa taşınmış ya da hiç olmamış olabilir."),
+                 403: ("Bu sayfaya erişimin yok", "Bu bölüm yalnız yöneticilere açık."),
+                 400: ("İstek anlaşılamadı", "Sayfayı yenileyip yeniden dene."),
+                 500: ("Bir şeyler ters gitti", "Sorun kaydedildi. Biraz sonra yeniden dene; sürerse Geri bildirim'den yaz.")}
+        title, body = texts.get(code, texts[500])
+        return render_template("error.html", code=code, title=title, body=body), code
 
     app.notify_round = notify_round  # testler ve elle çalıştırma için
     app.library = lib
@@ -1369,7 +1509,12 @@ def main(argv: list[str] | None = None) -> None:
                      _fetch_page, notify_every=900)
     wsgi = PrefixMiddleware(app, a.onek) if a.onek else app
     print(f"Okuma sitesi: http://{a.host}:{a.port}{a.onek}/  ({datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC)")
-    run_simple(a.host, a.port, wsgi, threaded=True, use_reloader=False)
+    try:  # üretim sunucusu (requirements-site.txt); yoksa Werkzeug'un geliştirme sunucusu
+        from waitress import serve
+    except ImportError:
+        run_simple(a.host, a.port, wsgi, threaded=True, use_reloader=False)
+    else:
+        serve(wsgi, host=a.host, port=a.port, threads=8, ident="kitaplik", url_prefix="", clear_untrusted_proxy_headers=True)
 
 
 if __name__ == "__main__":

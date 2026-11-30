@@ -1,0 +1,5 @@
+# Okuma sitesi (python -m novel_epub.site) için ek paketler; masaüstü uygulamasına girmez.
+flask
+waitress
+cryptography
+curl_cffi

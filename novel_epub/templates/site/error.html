@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} | Kitaplık{% endblock %}
+{% block main %}
+<section class="error-page">
+  <p class="error-code">{{ code }}</p>
+  <h1>{{ title }}</h1>
+  <p class="muted">{{ body }}</p>
+  <p class="actions"><a class="button" href="{{ url_for('home') }}">Ana sayfaya dön</a>{% if user %}<a class="button ghost" href="{{ url_for('feedback_page') }}">Sorunu bildir</a>{% endif %}</p>
+</section>
+{% endblock %}

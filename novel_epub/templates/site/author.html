@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ names[0] if names else name }} | Kitaplık{% endblock %}
+{% block main %}
+<section class="block first author-page">
+  <p class="small muted">Yazar</p>
+  <h1>{{ names|join(' · ') }}</h1>
+  <p class="muted">Kitaplıkta {{ books|length }} kitabı var.</p>
+  <ul class="shelf">
+    {% for b in books %}{% with at=(mine.get(b.slug) or {}).get('chapter') %}{% include "_card.html" %}{% endwith %}{% endfor %}
+  </ul>
+  {% if others %}
+  <h2 class="sub-head">Diğer kitapları</h2>
+  <p class="small muted">Bunlar henüz kitaplıkta yok. Çevrilmesini istersen <a href="{{ url_for('feedback_page', konu='kitap') }}">kitap isteği</a> gönderebilirsin.</p>
+  <ul class="other-books">{% for t in others %}<li>{{ t }}</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% endblock %}

@@ -136,21 +136,97 @@
   });
 })();
 
-// Çevrimdışı: sonraki bölümleri service worker önbelleğine kaydet.
+// Çevrimdışı: seçilen sayıda sonraki bölümü service worker önbelleğine kaydet; kaç bölüm kayıtlı göster.
 (function () {
-  var b = document.querySelector("[data-save-offline]");
-  if (!b) return;
-  var msg = document.querySelector("[data-offline-msg]");
-  if (!("serviceWorker" in navigator)) { b.disabled = true; msg.textContent = "Bu tarayıcı çevrimdışı kaydı desteklemiyor."; return; }
+  var box = document.querySelector("[data-offline]");
+  if (!box) return;
+  var b = box.querySelector("[data-save-offline]"), count = box.querySelector("[data-offline-count]");
+  var msg = document.querySelector("[data-offline-msg]"), saved = document.querySelector("[data-offline-saved]");
+  var clear = document.querySelector("[data-offline-clear]");
+  if (!("serviceWorker" in navigator) || !window.caches) {
+    b.disabled = true; msg.textContent = "Bu tarayıcı çevrimdışı kaydı desteklemiyor."; return;
+  }
+  function refresh() {
+    caches.open("kitaplik-bolumler").then(function (c) { return c.keys(); }).then(function (keys) {
+      saved.textContent = keys.length ? "Bu cihazda " + keys.length + " bölüm kayıtlı." : "";
+      clear.hidden = !keys.length;
+    });
+  }
+  refresh();
   navigator.serviceWorker.addEventListener("message", function (e) {
-    if (e.data && e.data.type === "kaydedildi") { msg.textContent = e.data.count + " bölüm kaydedildi; internetsiz de açılır."; b.disabled = false; }
+    if (e.data && e.data.type === "kaydedildi") {
+      msg.textContent = e.data.count + " bölüm kaydedildi; internetsiz de açılır.";
+      b.disabled = false; refresh();
+    }
   });
   b.addEventListener("click", function () {
+    var urls = box.dataset.urls.split(" ").filter(Boolean).slice(0, Number(count.value) || 10);
     b.disabled = true;
-    msg.textContent = "Kaydediliyor…";
-    navigator.serviceWorker.ready.then(function (reg) {
-      reg.active.postMessage({ type: "kaydet", urls: b.dataset.urls.split(" ").filter(Boolean) });
-    });
+    msg.textContent = urls.length + " bölüm kaydediliyor… Sayfadan çıkma.";
+    navigator.serviceWorker.ready.then(function (reg) { reg.active.postMessage({ type: "kaydet", urls: urls }); });
+  });
+  clear.addEventListener("click", function () {
+    caches.delete("kitaplik-bolumler").then(function () { msg.textContent = "Kaydedilen bölümler silindi."; refresh(); });
+  });
+})();
+
+// Hata bildirimi: bir yeri seçince "Hata bildir" çıkar; üstteki bayrak görünen paragrafı bildirir.
+(function () {
+  var dlg = document.querySelector("[data-report]"), art = document.querySelector(".chapter");
+  if (!dlg || !art) return;
+  var chip = document.querySelector("[data-select-report]");
+  var quote = dlg.querySelector("[data-report-quote]"), where = dlg.querySelector("[data-report-where]");
+  var note = dlg.querySelector("[data-report-note]"), err = dlg.querySelector("[data-report-error]");
+  var paras = Array.prototype.slice.call(art.querySelectorAll("p"));
+  var current = { para: 0, quote: "" };
+  function paraOf(node) {
+    var el = node && (node.nodeType === 1 ? node : node.parentElement);
+    var p = el && el.closest(".chapter p");
+    return p ? paras.indexOf(p) + 1 : 0;
+  }
+  function firstVisible() {
+    for (var i = 0; i < paras.length; i++) if (paras[i].getBoundingClientRect().bottom > 90) return i + 1;
+    return 1;
+  }
+  function open(para, text) {
+    current = { para: para, quote: (text || (paras[para - 1] || {}).textContent || "").trim().slice(0, 600) };
+    quote.textContent = current.quote;
+    where.textContent = "paragraf " + para;
+    note.value = ""; err.hidden = true;
+    chip.hidden = true;
+    if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
+  }
+  document.querySelector("[data-report-open]").addEventListener("click", function () { open(firstVisible(), ""); });
+  document.addEventListener("selectionchange", function () {
+    var sel = window.getSelection();
+    var text = sel ? String(sel).trim() : "";
+    if (!text || text.length < 2 || !paraOf(sel.anchorNode)) { chip.hidden = true; return; }
+    var rect = sel.getRangeAt(0).getBoundingClientRect();
+    chip.style.top = Math.max(70, rect.top - 44) + "px";
+    chip.style.left = Math.min(window.innerWidth - 130, Math.max(10, rect.left + rect.width / 2 - 55)) + "px";
+    chip.hidden = false;
+  });
+  chip.addEventListener("mousedown", function (e) { e.preventDefault(); });  // seçim kaybolmasın
+  chip.addEventListener("click", function () {
+    var sel = window.getSelection();
+    open(paraOf(sel.anchorNode) || firstVisible(), String(sel).trim());
+  });
+  dlg.querySelector("[data-close]").addEventListener("click", function () { dlg.close(); });
+  dlg.querySelector("[data-report-send]").addEventListener("click", function () {
+    var kind = dlg.querySelector("input[name=tur]:checked");
+    fetch(dlg.dataset.url, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kitap: dlg.dataset.book, bolum: Number(dlg.dataset.chapter), paragraf: current.para,
+                             tur: kind ? kind.value : "", alinti: current.quote, not: note.value }) })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (res) {
+        if (!res.ok) { err.textContent = res.d.error || "Gönderilemedi."; err.hidden = false; return; }
+        dlg.close();
+        var n = document.createElement("div");
+        n.className = "resume-note"; n.setAttribute("role", "status"); n.textContent = "Teşekkürler, bildirimin ulaştı.";
+        document.body.appendChild(n);
+        setTimeout(function () { n.classList.add("out"); }, 2200); setTimeout(function () { n.remove(); }, 2800);
+      })
+      .catch(function () { err.textContent = "Bağlantı yok; biraz sonra yeniden dene."; err.hidden = false; });
   });
 })();
 
@@ -164,22 +240,42 @@
   var paras = Array.prototype.slice.call(art.querySelectorAll("h1, p"));
   var play = bar.querySelector("[data-tts-play]"), rateSel = bar.querySelector("[data-tts-rate]");
   var voiceSel = bar.querySelector("[data-tts-voice]"), auto = bar.querySelector("[data-tts-auto]");
-  var msg = bar.querySelector("[data-tts-msg]");
+  var msg = bar.querySelector("[data-tts-msg]"), pitchSel = bar.querySelector("[data-tts-pitch]");
   var idx = 0, playing = false, token = 0;
   if (st.ttsRate) rateSel.value = st.ttsRate;
+  if (st.ttsPitch) pitchSel.value = st.ttsPitch;
   if (st.ttsAuto === false) auto.checked = false;
 
+  // En doğal sesler önce: Edge'in "Natural/Online" sesleri (Emel, Ahmet), Google'ın ağ sesleri, Apple'ın "Gelişmiş" sesleri.
+  function quality(v) {
+    var n = v.name;
+    if (/natural|neural/i.test(n)) return 4;
+    if (/online|network|premium|enhanced|geli[sş]mi[sş]/i.test(n) || /-x-.*-network/i.test(v.voiceURI || "")) return 3;
+    if (/google/i.test(n) || !v.localService) return 2;
+    return 1;
+  }
+  var LABEL = { 4: "doğal", 3: "yüksek kalite", 2: "iyi", 1: "cihaz" };
   function voices() {
     var all = synth.getVoices(), tr = all.filter(function (v) { return /^tr/i.test(v.lang); });
+    var list = (tr.length ? tr : all).slice().sort(function (a, b) { return quality(b) - quality(a) || a.name.localeCompare(b.name); });
     voiceSel.textContent = "";
-    (tr.length ? tr : all).forEach(function (v) {
-      var o = document.createElement("option"); o.value = v.name; o.textContent = v.name.replace(/Microsoft |Google /, "");
+    list.forEach(function (v) {
+      var o = document.createElement("option");
+      o.value = v.name;
+      o.textContent = v.name.replace(/^(Microsoft|Google|Apple)\s+/, "").replace(/\s*-\s*Turkish.*$/i, "").replace(/\s*\(.*?\)/, "")
+        + " · " + LABEL[quality(v)];
       voiceSel.appendChild(o);
     });
-    if (st.ttsVoice) voiceSel.value = st.ttsVoice;
-    msg.hidden = !!tr.length;
-    if (!tr.length) msg.textContent = "Bu cihazda Türkçe ses bulunamadı; ayarlardan Türkçe konuşma sesi indirebilirsin.";
+    if (st.ttsVoice && list.some(function (v) { return v.name === st.ttsVoice; })) voiceSel.value = st.ttsVoice;
+    var best = list.length ? quality(list[0]) : 0;
+    msg.hidden = tr.length && best >= 3;
+    if (!tr.length) msg.textContent = "Bu cihazda Türkçe ses yok. " + HINT;
+    else if (best < 3) msg.textContent = "Daha doğal ses için: " + HINT;
   }
+  var HINT = /Edg\//.test(navigator.userAgent) ? "Edge'de Emel ya da Ahmet (Natural) seçili olmalı."
+    : /Android/i.test(navigator.userAgent) ? "Ayarlar → Erişilebilirlik → Metin okuma → Google'ın konuşma hizmeti → Türkçe sesleri indir (ağ sesleri en doğalı)."
+    : /iPhone|iPad|Mac/i.test(navigator.userAgent) ? "Ayarlar → Erişilebilirlik → Seslendirilen İçerik → Sesler → Türkçe → Yelda (Gelişmiş) indir."
+    : "Windows'ta Microsoft Edge'i kullan; Emel ve Ahmet (Natural) sesleri çok daha doğaldır.";
   voices();
   if (synth.onvoiceschanged !== undefined) synth.onvoiceschanged = voices;
 
@@ -202,6 +298,7 @@
     var v = synth.getVoices().filter(function (x) { return x.name === voiceSel.value; })[0];
     if (v) u.voice = v;
     u.rate = Number(rateSel.value) || 1;
+    u.pitch = Number(pitchSel.value) || 1;
     u.onend = function () { if (playing && mine === token) speak(idx + 1); };
     u.onerror = function (e) {
       if (mine !== token || e.error === "interrupted" || e.error === "canceled") return;
@@ -247,6 +344,7 @@
   });
   rateSel.addEventListener("change", function () { ayar.set("ttsRate", rateSel.value); if (playing) speak(idx); });
   voiceSel.addEventListener("change", function () { ayar.set("ttsVoice", voiceSel.value); if (playing) speak(idx); });
+  pitchSel.addEventListener("change", function () { ayar.set("ttsPitch", pitchSel.value); if (playing) speak(idx); });
   auto.addEventListener("change", function () { ayar.set("ttsAuto", auto.checked); });
   window.addEventListener("pagehide", function () { synth.cancel(); });
   var resume = false;
