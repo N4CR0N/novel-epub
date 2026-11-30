@@ -13,7 +13,7 @@ Depo herkese açık (MIT lisansı): gizli bilgi, kişisel bilgi, sunucu adresi a
 - `gelistir.bat` (Windows): .venv kurar, uygulamayı **kaynak koddan** pencerede açar. Kod değişince pencereyi kapat-aç.
 - Elle: `python -m venv .venv && .venv\Scripts\pip install -r requirements.txt pywebview pytest`, sonra
   `.venv\Scripts\python uygulama.py` (pencere) ya da `python -m novel_epub` (tarayıcıda, 127.0.0.1:5000).
-- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 157 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
+- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 162 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
 - Veri klasörü: exe/kaynak klasöründe `kutuphane/` varsa orası; yoksa `Belgeler\Novel EPUB` (eski sürüm) varsa o, yoksa
   `Belgeler\WebNovel Downloader & Translator` (`NOVEL_EPUB_HOME` ile değişir).
   İçinde: `kutuphane/<kaynak>-<kitap>/` (ham/, ceviri[-dil]/, ceviri_eski/, sozluk[-dil].json, hafiza[-dil].json,
@@ -183,6 +183,13 @@ Aynı kitaba ikinci iş açılmaz (409 + süren işin id'si; `pipeline._ACTIVE_B
   uzun sayfada başlık kaymasın). Üretimde waitress (`requirements-site.txt`), `--guvenli` ile HSTS.
   CSRF: `Sec-Fetch-Site` (yoksa Origin); Referrer-Policy `same-origin` (no-referrer formlarda Origin: null yapıyordu).
   Durağan dosyalar `asset()` ile `?v=<mtime>` ekli (eski CSS önbellekte kalmasın). Ana sayfa: kaldığın yer / öne çıkan kitap, sayılar, çevirmenin seçimi, son güncellenenler, yanda En popüler + Son yorumlar + Türler (altında Çevirisi tamamlananlar / devam edenler kutuları).
+  Manga bölümü (2026-11-30, kapalı sitede): `manga.py` MangaDex API'den (yalnız safe/suggestive, İngilizce bölüm; lisanslı
+  çoğu seride İngilizce bölüm yok) `kutuphane-manga/<slug>/` (manga.json, kapak.jpg, sozluk.json, ceviri/NNNNN.json:
+  sayfa başına balon kutusu [ymin,xmin,ymax,xmax] 0–1000 + Türkçe). Görseller saklanmaz (disk dolu): okuyucu MangaDex
+  at-home adresinden yükler, Türkçe HTML katman olarak balonun üstüne ("Orijinal" düğmesi kapatır). Çeviri Gemini görsel
+  girdisiyle (`llm._parts`), 4 sayfa/istek → romanların ücretsiz kotasıyla yarışır. CLI `python -m novel_epub.manga
+  --klasor kutuphane-manga populer|ekle <link>|cevir <slug> [--ilk --son --en-cok --model]`. Sitede sağ üstte
+  Mangalar/Noveller geçişi, `/manga`, `/manga/<slug>`, `/manga/<slug>/<n>`; ilerleme anahtarı `m:<slug>`.
   Sunucuda `novel-site.service` (127.0.0.1:8095, `--onek /kitap`), Cloudflare tüneline yalnız `/kitap` yolu kuralı eklendi (yedek: `/etc/cloudflared/config.yml.bak-kitap-*`); kullanıcı `said`.
 
 ## Android uygulaması (android/, dal: `android` → main'e alınınca sürümlere APK eklenir)

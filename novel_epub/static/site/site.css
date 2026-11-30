@@ -838,3 +838,25 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 .foot-links { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin-top: .6rem; }
 .foot-links a { color: var(--muted); }
 .foot-links a:hover { color: var(--text); }
+
+/* --- novel / manga geçişi --- */
+.mode-switch { display: inline-flex; align-items: center; gap: .4rem; padding: .42rem .85rem; border-radius: 999px; font: 700 .88rem var(--ui);
+  color: var(--seal-ink); background: var(--seal); white-space: nowrap; }
+.mode-switch:hover { text-decoration: none; filter: brightness(1.08); }
+.mode-switch svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* --- manga okuyucu --- */
+.manga-pages { max-width: 54rem; margin: 0 auto; padding: 1rem 0 2rem; }
+.mpage { position: relative; margin: 0 auto .4rem; line-height: 0; }
+.mpage img { display: block; width: 100%; height: auto; background: var(--surface); min-height: 20rem; }
+.mpage img[src] { min-height: 0; }
+.bubble { position: absolute; display: flex; align-items: center; justify-content: center; padding: .15em; overflow: hidden;
+  background: #fffdf8; color: #111; border-radius: 40%; text-align: center; line-height: 1.12;
+  font-family: "Manrope", "Comic Sans MS", system-ui, sans-serif; font-weight: 700; cursor: pointer; }
+.bubble span { display: block; overflow-wrap: anywhere; hyphens: auto; }
+.bubble.k-anlatim, .bubble.k-yazi { border-radius: 4px; }
+.bubble.k-efekt { background: transparent; color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; font-style: italic; }
+.bubble.peek, .overlay-off .bubble { opacity: 0; }
+.overlay-off .bubble { pointer-events: none; }
+.manga-reading .top-tools .settings-toggle[aria-pressed="true"] { background: var(--link); color: var(--on-link); }
+@media (max-width: 40rem) { .mode-switch { padding: .4rem .7rem; font-size: .82rem; } }

@@ -24,14 +24,21 @@
   <div class="top-in">
     <a class="brand" href="{{ url_for('home') }}">{% include "_logo.html" %}Kitaplık</a>
     <nav class="top-nav" aria-label="Ana menü">
+      {% if mode == 'manga' %}
+      <a href="{{ url_for('manga_home') }}"{% if nav == 'manga' %} aria-current="page"{% endif %}>Mangalar</a>
+      {% else %}
       <a href="{{ url_for('home') }}"{% if nav == 'home' %} aria-current="page"{% endif %}>Ana sayfa</a>
       <a href="{{ url_for('browse') }}"{% if nav == 'browse' %} aria-current="page"{% endif %}>Kitaplar</a>
+      {% endif %}
       <a href="{{ url_for('my_profile') }}"{% if nav == 'profile' %} aria-current="page"{% endif %}>Profilim</a>
       {% if is_admin %}<a href="{{ url_for('admin_page') }}"{% if nav == 'admin' %} aria-current="page"{% endif %}>Yönetim{% if admin_open %} <span class="nav-count">{{ admin_open }}</span>{% endif %}</a>{% endif %}
     </nav>
-    <form class="top-search" action="{{ url_for('browse') }}" role="search">
+    <a class="mode-switch" href="{{ url_for('home') if mode == 'manga' else url_for('manga_home') }}"
+       title="{{ 'Novellere geç' if mode == 'manga' else 'Mangalara geç' }}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg>{{ 'Noveller' if mode == 'manga' else 'Mangalar' }}</a>
+    <form class="top-search" action="{{ url_for('manga_home') if mode == 'manga' else url_for('browse') }}" role="search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-      <input type="search" name="q" placeholder="Kitap ya da yazar ara" aria-label="Kitap ya da yazar ara">
+      <input type="search" name="q" placeholder="{{ 'Manga ara' if mode == 'manga' else 'Kitap ya da yazar ara' }}" aria-label="Ara">
     </form>
     <div class="top-tools">
       <button class="icon-button" type="button" data-theme-toggle aria-label="Açık ya da koyu tema" title="Tema">

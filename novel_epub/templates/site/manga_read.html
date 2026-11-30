@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Bölüm {{ ch.number }} | {{ m.title }}{% endblock %}
+{% block body_class %}reading manga-reading{% endblock %}
+{% block header %}
+<header class="top read-bar" data-bar>
+  <div class="top-in">
+    <a class="brand" href="{{ url_for('manga_home') }}" title="Mangalar">{% include "_logo.html" %}<span class="brand-name">Kitaplık</span></a>
+    <nav class="read-crumbs" aria-label="Konum">
+      <a class="back" href="{{ url_for('manga_book', slug=slug) }}">{{ m.title }}</a>
+      <span class="crumb-sep" aria-hidden="true">/</span>
+      <span class="crumb-ch">Bölüm {{ ch.number }}</span>
+    </nav>
+    <div class="top-tools">
+      <button type="button" class="settings-toggle" data-overlay-toggle aria-pressed="false" title="Türkçe çeviriyi gizle / göster">Orijinal</button>
+    </div>
+  </div>
+</header>
+{% endblock %}
+{% block main %}
+<article class="manga-pages" data-manga="{{ slug }}" data-index="{{ ch.index }}" data-save="{{ url_for('manga_progress') }}"
+         {% if prev_i %}data-prev="{{ url_for('manga_read', slug=slug, index=prev_i) }}"{% endif %}
+         {% if next_i %}data-next="{{ url_for('manga_read', slug=slug, index=next_i) }}"{% endif %}>
+  {% if missing %}<p class="empty">Sayfa görsellerine şu an ulaşılamıyor; biraz sonra yenile.</p>{% endif %}
+  {% for p in pages %}
+  <figure class="mpage">
+    {% if p.url %}<img src="{{ p.url }}" alt="Sayfa {{ loop.index }}" loading="{{ 'eager' if loop.index < 3 else 'lazy' }}" referrerpolicy="no-referrer">{% endif %}
+    {% for b in p.bubbles %}
+    <div class="bubble k-{{ b.kind }}" style="top: {{ b.box[0] / 10 }}%; left: {{ b.box[1] / 10 }}%; height: {{ (b.box[2] - b.box[0]) / 10 }}%; width: {{ (b.box[3] - b.box[1]) / 10 }}%"
+         title="{{ b.text }}"><span>{{ b.tr }}</span></div>
+    {% endfor %}
+  </figure>
+  {% endfor %}
+</article>
+<nav class="chapter-nav end" aria-label="Bölümler arası geçiş">
+  {% if prev_i %}<a class="button ghost" href="{{ url_for('manga_read', slug=slug, index=prev_i) }}" rel="prev">‹ Önceki</a>{% else %}<span></span>{% endif %}
+  <a class="button ghost" href="{{ url_for('manga_book', slug=slug) }}#bolumler">Bölümler</a>
+  {% if next_i %}<a class="button" href="{{ url_for('manga_read', slug=slug, index=next_i) }}" rel="next">Sonraki ›</a>{% else %}<span class="muted small">Sonraki bölüm henüz çevrilmedi</span>{% endif %}
+</nav>
+<script src="{{ asset('manga.js') }}"></script>
+{% endblock %}

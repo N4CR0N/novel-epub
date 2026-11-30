@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Mangalar | Kitaplık{% endblock %}
+{% block main %}
+<section class="block first">
+  <div class="block-head"><h1>{% if q %}"{{ q }}" için mangalar{% else %}Mangalar{% endif %}</h1></div>
+  <p class="muted">Sayfalar özgün çizimleriyle gelir; konuşma balonlarının üstünde Türkçesi yazar. Okurken "Orijinal"e basarak İngilizcesini görebilirsin.</p>
+</section>
+{% if cont %}
+<section class="block">
+  <div class="block-head"><h2>Kaldığın yerden</h2></div>
+  <ul class="continue">
+    {% for m in cont %}
+    <li><a class="continue-card" href="{{ url_for('manga_read', slug=m.slug, index=m.at) }}">
+      <img src="{{ url_for('manga_cover', slug=m.slug) }}" alt="" loading="lazy" width="54" height="81">
+      <span><strong>{{ m.title }}</strong><span class="muted small">Devam: Bölüm {{ m.at }}</span></span></a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+<section class="block">
+  {% if mangas %}
+  <ul class="shelf">{% for m in mangas %}{% include "_manga_card.html" %}{% endfor %}</ul>
+  {% else %}<p class="empty">{{ 'Bu aramaya uyan manga yok.' if q else 'Henüz manga eklenmedi.' }}</p>{% endif %}
+</section>
+{% endblock %}

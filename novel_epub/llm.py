@@ -116,6 +116,25 @@ def _gemini_schema(s):
     return s
 
 
+def _parts(content, pid: str):
+    """Mesaj içeriği: düz metin ya da [{"type": "text", "text"}, {"type": "image", "mime", "data" (base64)}] listesi
+    (manga sayfaları gibi görseller için) → sağlayıcının biçimi."""
+    if isinstance(content, str):
+        return [{"text": content}] if pid == "gemini" else content
+    out = []
+    for part in content:
+        if part.get("type") == "image":
+            if pid == "gemini":
+                out.append({"inline_data": {"mime_type": part["mime"], "data": part["data"]}})
+            elif pid == "anthropic":
+                out.append({"type": "image", "source": {"type": "base64", "media_type": part["mime"], "data": part["data"]}})
+            else:
+                out.append({"type": "image_url", "image_url": {"url": f"data:{part['mime']};base64,{part['data']}"}})
+        else:
+            out.append({"text": part["text"]} if pid == "gemini" else {"type": "text", "text": part["text"]})
+    return out
+
+
 def build_request(model: str, messages: list[dict], api_key: str | None = None, api_base: str | None = None,
                   temperature: float | None = None, max_tokens: int | None = None,
                   response_format: dict | None = None, reasoning_effort: str | None = None) -> tuple[str, dict, dict]:
@@ -134,14 +153,15 @@ def build_request(model: str, messages: list[dict], api_key: str | None = None, 
                 cfg["responseSchema"] = _gemini_schema(response_format["json_schema"]["schema"])
         if reasoning_effort:
             cfg["thinkingConfig"] = {"thinkingLevel": reasoning_effort}
-        body = {"contents": [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
+        body = {"contents": [{"role": "model" if m["role"] == "assistant" else "user", "parts": _parts(m["content"], pid)}
                              for m in chat], "generationConfig": cfg}
         if system:
             body["systemInstruction"] = {"parts": [{"text": system}]}
         headers["x-goog-api-key"] = api_key or ""
         return GEMINI_URL.format(model=name), headers, body
     if pid == "anthropic":
-        body = {"model": name, "max_tokens": max_tokens or 8192, "messages": chat}
+        body = {"model": name, "max_tokens": max_tokens or 8192,
+                "messages": [{**m, "content": _parts(m["content"], pid)} for m in chat]}
         if system:
             body["system"] = system
         if temperature is not None:
@@ -150,7 +170,7 @@ def build_request(model: str, messages: list[dict], api_key: str | None = None, 
         return ANTHROPIC_URL, headers, body
     # OpenAI uyumlu
     base = (api_base.rstrip("/") + "/v1") if pid == "ollama" else OPENAI_BASE.get(pid, OPENAI_BASE["openai"])
-    body = {"model": name, "messages": messages}
+    body = {"model": name, "messages": [{**m, "content": _parts(m["content"], pid)} for m in messages]}
     body["max_completion_tokens" if pid == "openai" else "max_tokens"] = max_tokens or 8192
     if temperature is not None and not (pid == "openai" and re.match(r"o\d|gpt-5", name.lower())):
         body["temperature"] = temperature  # o/gpt-5 serisi yalnız varsayılan sıcaklığı kabul eder

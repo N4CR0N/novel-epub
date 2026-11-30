@@ -672,7 +672,8 @@ def _client_ip() -> str:
 
 
 def create_app(library: Path, data: Path, queue_file: Path | None = None, secure: bool = False,
-               fetch_cover=None, fetch_page=None, notify_every: float = 0, push_post=None) -> Flask:
+               fetch_cover=None, fetch_page=None, notify_every: float = 0, push_post=None,
+               manga_root: Path | None = None, manga_pages=None) -> Flask:
     base = Path(__file__).parent
     app = Flask(__name__, template_folder=str(base / "templates" / "site"), static_folder=str(base / "static" / "site"),
                 static_url_path="/static")
@@ -694,6 +695,36 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     except (OSError, ValueError):
         social.migrate_shelf({})
     comment_images = data / "yorum-resim"
+    from .manga import MangaStore
+
+    mstore = MangaStore(Path(manga_root) if manga_root else Path(library).resolve().parent / "kutuphane-manga")
+    page_cache: dict[str, tuple[float, dict]] = {}
+
+    def manga_pages_for(chapter_id: str) -> dict:
+        """Bölüm sayfalarının görsel adresleri (MangaDex; 10 dakika önbellek)."""
+        hit = page_cache.get(chapter_id)
+        if hit and time.time() - hit[0] < 600:
+            return hit[1]
+        if manga_pages:
+            got = manga_pages(chapter_id)
+        else:
+            from .manga import at_home
+
+            got = at_home(chapter_id)
+        page_cache[chapter_id] = (time.time(), got)
+        return got
+
+    def manga_list() -> list[dict]:
+        out = []
+        for slug in mstore.slugs():
+            m = mstore.meta(slug) or {}
+            done = mstore.translated(slug)
+            total = len(m.get("chapters") or [])
+            out.append({"slug": slug, "title": m.get("title") or slug, "status": m.get("status") or "",
+                        "year": m.get("year"), "genres": m.get("genres") or [], "authors": m.get("authors") or [],
+                        "done": len(done), "total": total, "top": max(done) if done else 0,
+                        "pct": int(len(done) * 100 / total) if total else 0})
+        return out
     source_ratings = SourceRatings(data / "kaynak-puan.json", fetch_page)
     synopses = Synopses(data / "tanitim.json")
     avatars = data / "avatar"
@@ -715,6 +746,10 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
 
     def has_avatar(name: str) -> bool:
         return bool(name) and (avatars / f"{name}.jpg").exists()
+
+    @app.context_processor
+    def current_mode():
+        return {"mode": "manga" if request.path.startswith(("/manga", "/api/manga")) else "novel"}
 
     @app.context_processor
     def current_user():
@@ -766,7 +801,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' https://fonts.googleapis.com; "
+            "default-src 'self'; img-src 'self' data: blob: https://uploads.mangadex.org https://*.mangadex.network; style-src 'self' https://fonts.googleapis.com; "
             "style-src-attr 'unsafe-inline'; "
             "font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; "
             "form-action 'self'; base-uri 'none'")
@@ -1185,6 +1220,76 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         resp.headers["Cache-Control"] = "private, max-age=2592000, immutable"
         return resp
 
+    # --- manga ----------------------------------------------------------------------------------------------------
+    MANGA_STATUS = {"ongoing": "Yayımlanıyor", "completed": "Tamamlandı", "hiatus": "Ara verildi", "cancelled": "İptal edildi"}
+    app.jinja_env.globals["MANGA_STATUS"] = MANGA_STATUS
+
+    @app.get("/manga")
+    def manga_home():
+        mangas = manga_list()
+        q = (request.args.get("q") or "").strip().lower()
+        if q:
+            mangas = [m for m in mangas if q in m["title"].lower() or any(q in a.lower() for a in m["authors"])]
+        mine = progress.get(session["user"])
+        cont = []
+        for m in mangas:
+            p = mine.get("m:" + m["slug"])
+            if p:
+                cont.append({**m, "at": p["chapter"], "t": p["t"]})
+        cont.sort(key=lambda m: -m["t"])
+        return render_template("manga_home.html", mangas=sorted(mangas, key=lambda m: (-m["done"], m["title"])),
+                               cont=cont[:4], q=q, nav="manga")
+
+    @app.get("/manga/<slug>")
+    def manga_book(slug: str):
+        m = mstore.meta(slug)
+        if not m:
+            abort(404)
+        done = mstore.translated(slug)
+        mine = progress.get(session["user"]).get("m:" + slug)
+        chapters = [{**c, "ready": c["index"] in done} for c in m.get("chapters") or []]
+        return render_template("manga_book.html", m=m, slug=slug, chapters=chapters, done=len(done), mine=mine,
+                               synopsis=synopses.text("m:" + slug, m.get("description") or ""), nav="manga",
+                               first_ready=min(done) if done else None)
+
+    @app.get("/manga/<slug>/<int:index>")
+    def manga_read(slug: str, index: int):
+        m = mstore.meta(slug)
+        data = mstore.load(slug, index) if m else None
+        if not data:
+            abort(404)
+        try:
+            links = manga_pages_for(data["chapter_id"])
+        except Exception:  # görsel sunucusuna ulaşılamadı
+            links = {"files": [], "full": []}
+        url_of = dict(zip(links.get("files") or [], links.get("full") or []))
+        pages = [{"url": url_of.get(p["file"], ""), "bubbles": p["bubbles"]} for p in data["pages"]]
+        done = sorted(mstore.translated(slug))
+        prev_i = max((i for i in done if i < index), default=None)
+        next_i = min((i for i in done if i > index), default=None)
+        return render_template("manga_read.html", m=m, slug=slug, ch=data, pages=pages, prev_i=prev_i, next_i=next_i,
+                               missing=not url_of, nav="manga")
+
+    @app.post("/api/manga-ilerleme")
+    def manga_progress():
+        d = request.get_json(silent=True) or {}
+        slug, chapter = str(d.get("manga") or ""), d.get("bolum")
+        if not mstore.meta(slug) or not isinstance(chapter, int):
+            abort(400)
+        progress.set(session["user"], "m:" + slug, chapter, 0)
+        return jsonify(ok=True)
+
+    @app.get("/manga-kapak/<slug>")
+    def manga_cover(slug: str):
+        f = mstore.root / slug / "kapak.jpg"
+        if not mstore.meta(slug):
+            abort(404)
+        if f.exists():
+            resp = send_file(f.resolve(), mimetype="image/jpeg", max_age=7 * 86400)
+            resp.headers["Cache-Control"] = "private, max-age=604800"
+            return resp
+        return Response(_placeholder_svg((mstore.meta(slug) or {}).get("title", slug)), mimetype="image/svg+xml")
+
     # --- yazar sayfası --------------------------------------------------------------------------------------------
     @app.get("/yazar/<path:name>")
     def author(name: str):
@@ -1482,6 +1587,7 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--kutuphane", default="kutuphane")
     r.add_argument("--veri", default="site-veri")
     r.add_argument("--sira", help="kuyruk dosyası (kitaplar.txt): sıradaki kitapları bu sırayla gösterir")
+    r.add_argument("--manga", default=None, help="manga klasörü (varsayılan: kitaplığın yanında kutuphane-manga)")
     r.add_argument("--host", default="127.0.0.1")
     r.add_argument("--port", type=int, default=8095)
     r.add_argument("--onek", default="", help="alt yol, ör. /kitap")
@@ -1499,6 +1605,11 @@ def main(argv: list[str] | None = None) -> None:
     if a.cmd == "tanitim":
         lib = Library(Path(a.kutuphane))
         items = [(b["slug"], b["title"], b["description"]) for b in lib.books()]
+        from .manga import MangaStore
+
+        ms = MangaStore(Path(a.kutuphane).resolve().parent / "kutuphane-manga")
+        items += [("m:" + slug, (ms.meta(slug) or {}).get("title", slug), (ms.meta(slug) or {}).get("description") or "")
+                  for slug in ms.slugs()]
         n = Synopses(Path(a.veri) / "tanitim.json").translate_missing(
             items, [m.strip() for m in a.model.split(",") if m.strip()])
         print(f"{n} tanıtım çevrildi.")
@@ -1506,7 +1617,7 @@ def main(argv: list[str] | None = None) -> None:
     from werkzeug.serving import run_simple
 
     app = create_app(Path(a.kutuphane), Path(a.veri), Path(a.sira) if a.sira else None, a.guvenli, _fetch_cover,
-                     _fetch_page, notify_every=900)
+                     _fetch_page, notify_every=900, manga_root=Path(a.manga) if a.manga else None)
     wsgi = PrefixMiddleware(app, a.onek) if a.onek else app
     print(f"Okuma sitesi: http://{a.host}:{a.port}{a.onek}/  ({datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC)")
     try:  # üretim sunucusu (requirements-site.txt); yoksa Werkzeug'un geliştirme sunucusu
