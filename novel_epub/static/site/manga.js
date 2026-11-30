@@ -1,57 +1,72 @@
-// Manga okuyucu: balon yazısını kutuya sığdır, Türkçe/orijinal geçişi, kaldığın bölümü kaydet, ok tuşlarıyla bölüm.
+// Manga okuyucu: Türkçe dizgi (özgün boyda başlar, kelime bölmeden alana sığana kadar küçülür, taşmaz),
+// Türkçe/orijinal geçişi, kaldığın bölümü kaydetme, ok tuşlarıyla bölüm, okurken çubukları gizleme.
 (function () {
   var art = document.querySelector(".manga-pages");
   if (!art) return;
+
   function fits(b, s) { return s.scrollHeight <= b.clientHeight + 1 && s.scrollWidth <= b.clientWidth + 1; }
-  // Yazıyı kelime bölmeden kutuya sığdır: önce yazı boyutu (ikili arama), en küçük boyutta da sığmazsa kutuyu
-  // ortasından büyüt (ekranda balonun biraz dışına taşar ama okunur kalır).
   function fit(b) {
-    var s = b.firstElementChild;
-    if (!b.dataset.box) b.dataset.box = [b.style.top, b.style.left, b.style.width, b.style.height].join(";");
-    var o = b.dataset.box.split(";").map(parseFloat);
-    var least = Math.max(9, Math.min(13, b.parentElement.clientWidth * 0.016));  // geniş ekranda okunur en küçük boyut
-    for (var grow = 1; grow <= 2.21; grow += 0.3) {
-      var w = Math.min(100, o[2] * grow), h = Math.min(100, o[3] * Math.min(grow, 1.6));
-      b.style.width = w + "%"; b.style.height = h + "%";
-      b.style.left = Math.max(0, Math.min(100 - w, o[1] - (w - o[2]) / 2)) + "%";
-      b.style.top = Math.max(0, Math.min(100 - h, o[0] - (h - o[3]) / 2)) + "%";
-      var lo = least, hi = Math.max(least + 1, Math.min(24, b.clientHeight / 2)), best = 0;
-      s.style.fontSize = lo + "px";
-      if (!fits(b, s)) continue;
-      best = lo;
-      while (hi - lo > 0.4) {
-        var mid = (lo + hi) / 2;
-        s.style.fontSize = mid + "px";
-        if (fits(b, s)) { best = mid; lo = mid; } else hi = mid;
-      }
-      s.style.fontSize = best + "px";
-      return;
+    var s = b.firstElementChild, fig = b.closest(".mpage");
+    var img = fig && fig.querySelector(".page-img");
+    if (!img || !img.clientHeight) return;
+    var orig = parseFloat(b.dataset.fs || "0") * img.clientHeight / 100;  // özgün yazının boyu (px)
+    var hi = orig > 4 ? orig : Math.max(10, Math.min(24, b.clientHeight / 2.2));
+    var lo = Math.max(6, Math.min(hi * 0.5, 9));
+    s.style.fontSize = hi + "px";
+    if (fits(b, s)) return;
+    var best = 0, a = lo, z = hi;
+    for (var k = 0; k < 9; k++) {
+      var mid = (a + z) / 2;
+      s.style.fontSize = mid + "px";
+      if (fits(b, s)) { best = mid; a = mid; } else z = mid;
     }
-    s.style.fontSize = "8px";
+    s.style.fontSize = (best || lo) + "px";
+    b.classList.toggle("tight", !best);
   }
-  function fitAll(root) { (root || art).querySelectorAll(".bubble").forEach(fit); }
-  art.querySelectorAll("img").forEach(function (img) {
-    if (img.complete) fitAll(img.parentElement);
+  function fitAll(root) { (root || art).querySelectorAll(".tx").forEach(fit); }
+  art.querySelectorAll(".page-img").forEach(function (img) {
+    if (img.complete && img.naturalWidth) fitAll(img.parentElement);
     else img.addEventListener("load", function () { fitAll(img.parentElement); });
   });
-  window.addEventListener("resize", function () { fitAll(); });
+  var rt = null;
+  window.addEventListener("resize", function () { clearTimeout(rt); rt = setTimeout(function () { fitAll(); }, 120); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitAll(); });
 
   var toggle = document.querySelector("[data-overlay-toggle]");
-  toggle.addEventListener("click", function () {
+  if (toggle) toggle.addEventListener("click", function () {
     var off = document.body.classList.toggle("overlay-off");
     toggle.setAttribute("aria-pressed", String(off));
     toggle.textContent = off ? "Türkçe" : "Orijinal";
   });
-  art.addEventListener("click", function (e) {  // balona dokununca tek balonun altındaki özgün yazıyı göster
-    var b = e.target.closest(".bubble");
-    if (b) b.classList.toggle("peek");
+  art.addEventListener("click", function (e) {  // yazıya dokununca yalnız o yerin özgününü göster / geri al
+    var it = e.target.closest(".it");
+    if (it) { it.classList.toggle("peek"); e.stopPropagation(); }
   });
+
   fetch(art.dataset.save, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
                             body: JSON.stringify({ manga: art.dataset.manga, bolum: Number(art.dataset.index) }) }).catch(function () {});
   document.addEventListener("keydown", function (e) {
-    if (e.target.closest("input, textarea") || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target.closest("input, textarea, dialog") || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key === "ArrowRight" && art.dataset.next) location.href = art.dataset.next;
     if (e.key === "ArrowLeft" && art.dataset.prev) location.href = art.dataset.prev;
+  });
+
+  // Üst çubuk ve alttaki bölüm düğmeleri: aşağı okurken gizlenir, yukarı kaydırınca, sona gelince ya da dokununca görünür.
+  var lastY = window.scrollY, hidden = false;
+  function bars(hide) {
+    if (hide === hidden) return;
+    hidden = hide;
+    document.body.classList.toggle("bars-hidden", hide);
+  }
+  window.addEventListener("scroll", function () {
+    var y = window.scrollY, dy = y - lastY;
+    if (Math.abs(dy) < 8) return;
+    var nearEnd = y + window.innerHeight >= document.documentElement.scrollHeight - 160;
+    bars(!(y < 80 || nearEnd) && dy > 0);
+    lastY = y;
+  }, { passive: true });
+  document.addEventListener("click", function (e) {
+    if (e.target.closest("a, button, input, dialog, .read-dock, .read-bar, .it")) return;
+    if (e.target.closest(".manga-pages") && window.scrollY > 80) bars(!hidden);
   });
 })();

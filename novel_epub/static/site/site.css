@@ -848,15 +848,28 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 /* --- manga okuyucu --- */
 .manga-pages { max-width: 54rem; margin: 0 auto; padding: 1rem 0 2rem; }
 .mpage { position: relative; margin: 0 auto .4rem; line-height: 0; }
-.mpage img { display: block; width: 100%; height: auto; background: var(--surface); min-height: 20rem; }
-.mpage img[src] { min-height: 0; }
-.bubble { position: absolute; display: flex; align-items: center; justify-content: center; padding: .15em; overflow: hidden;
-  background: #fffdf8; color: #111; border-radius: 40%; text-align: center; line-height: 1.12;
-  font-family: "Manrope", "Comic Sans MS", system-ui, sans-serif; font-weight: 700; cursor: pointer; }
-.bubble span { display: block; overflow-wrap: normal; word-break: normal; hyphens: manual; }
-.bubble.k-anlatim, .bubble.k-yazi { border-radius: 4px; }
-.bubble.k-efekt { background: transparent; color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; font-style: italic; }
-.bubble.peek, .overlay-off .bubble { opacity: 0; }
-.overlay-off .bubble { pointer-events: none; }
+.mpage .page-img { display: block; width: 100%; height: auto; background: var(--surface); min-height: 20rem; }
+.mpage .page-img[src] { min-height: 0; }
+.mpage .patch { position: absolute; display: block; pointer-events: none; }
+/* Türkçe dizgi: renk/kontur/açı özgünden; boy JS ile özgün boydan başlayıp alana sığana dek küçülür (taşmaz) */
+.mpage .tx { position: absolute; display: flex; align-items: center; justify-content: center; overflow: hidden;
+  text-align: center; line-height: 1.08; color: var(--c, #111); cursor: pointer; transform: rotate(var(--a, 0deg));
+  font-family: "Shantell Sans", "Comic Sans MS", system-ui, sans-serif; font-weight: 600; letter-spacing: -.005em;
+  -webkit-font-smoothing: antialiased; }
+.mpage .tx span { display: block; max-width: 100%; overflow-wrap: normal; word-break: normal; hyphens: manual; }
+.mpage .tx.caps span { text-transform: uppercase; }
+.mpage .tx.b { font-weight: 800; }
+.mpage .tx.i { font-style: italic; }
+.mpage .tx.k-anlatim { font-weight: 500; }
+.mpage .tx.k-dusunce { font-style: italic; font-weight: 500; }
+.mpage .tx.k-bagirma { font-weight: 800; }
+.mpage .tx.k-el { font-family: "Caveat", "Shantell Sans", cursive; font-weight: 700; line-height: 1; }
+.mpage .tx.k-efekt { font-family: "Bangers", "Shantell Sans", Impact, sans-serif; font-weight: 400; letter-spacing: .03em; line-height: 1; }
+.mpage .tx[style*="--s"] { -webkit-text-stroke: .1em var(--s); paint-order: stroke fill; }
+.mpage .tx.bare { text-shadow: 0 0 2px var(--s, #fff), 0 0 3px var(--s, #fff), 0 0 1px var(--s, #fff); }
+.mpage .it.peek .tx, .mpage .it.peek .patch, .overlay-off .mpage .tx, .overlay-off .mpage .patch { opacity: 0; }
+.overlay-off .mpage .tx { pointer-events: none; }
+.manga-note { max-width: 54rem; margin: 0 auto .6rem; padding: 0 1rem; }
+.manga-reading .chapter-nav.top { padding-top: 1rem; padding-bottom: .5rem; }
 .manga-reading .top-tools .settings-toggle[aria-pressed="true"] { background: var(--link); color: var(--on-link); }
 @media (max-width: 40rem) { .mode-switch { padding: .4rem .7rem; font-size: .82rem; } }
