@@ -103,15 +103,16 @@
   </section>
 
   <aside class="side">
-    {% if longest %}
+    {% if popular %}
     <section class="panel">
-      <h2>En uzun çeviriler</h2>
+      <div class="panel-head"><h2>En popüler</h2><a class="small" href="{{ url_for('browse', sira='populer') }}">Tümü</a></div>
       <ol class="rank">
-        {% for b in longest %}
+        {% for b in popular %}
         <li><a href="{{ url_for('book', slug=b.slug) }}">
           <span class="rank-n">{{ loop.index }}</span>
           <img src="{{ url_for('cover', slug=b.slug) }}" alt="" loading="lazy" width="36" height="54">
-          <span><span class="rank-title">{{ b.title }}</span><span class="muted small">{{ b.done|num }} bölüm, {{ b|pct }}</span></span>
+          <span><span class="rank-title">{{ b.title }}</span>
+            <span class="muted small">{% if b.score %}<span class="star">★</span> {{ b.score }}{% if b.src_count %} · {{ b.src_count|num }} oy{% endif %}{% else %}{{ b.done|num }} bölüm{% endif %}{% if b.readers %} · {{ b.readers }} okur{% endif %}</span></span>
         </a></li>
         {% endfor %}
       </ol>
@@ -153,6 +154,15 @@
   <div class="block-head"><h2>Çevirisi sürenler</h2><a class="small" href="{{ url_for('browse') }}">Bütün kitaplar</a></div>
   <ul class="shelf">
     {% for b in ongoing %}{% with at=None %}{% include "_card.html" %}{% endwith %}{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if top_rated %}
+<section class="block">
+  <div class="block-head"><h2>En yüksek puanlılar</h2><a class="small" href="{{ url_for('browse', sira='puan') }}">Tümü</a></div>
+  <ul class="shelf">
+    {% for b in top_rated %}{% with at=None %}{% include "_card.html" %}{% endwith %}{% endfor %}
   </ul>
 </section>
 {% endif %}

@@ -9,7 +9,9 @@
     </span>
     <div class="book-info">
       <h1>{{ b.title }}</h1>
-      {% if b.author %}<p class="muted">{{ b.author }}{% if b.origin %}, {{ ORIGINS[b.origin] }} romanı{% endif %}</p>{% endif %}
+      {% set info = b.info or {} %}
+      {% if info.alt %}<p class="alt-names">{{ info.alt|join(' · ') }}</p>{% endif %}
+      {% if b.author %}<p class="muted">{{ (info.authors or [b.author])|join(', ') }}{% if b.origin %}, {{ ORIGINS[b.origin] }} romanı{% endif %}</p>{% endif %}
       <p class="book-state state-{{ b.status }}">
         {%- if b.status == 'suruyor' %}Şu an çevriliyor, son bölüm {{ ago(b.last) }} eklendi
         {%- elif b.status == 'tamam' %}Çevirisi tamamlandı
@@ -17,11 +19,15 @@
         {%- else %}Çeviri sırası bekliyor{% endif -%}
       </p>
       <ul class="book-stats">
-        <li title="Okur puanı"><span class="star" aria-hidden="true">★</span> <strong data-avg>{{ b.rating or '–' }}</strong>
-          <span class="muted small">(<span data-votes>{{ b.votes }}</span> oy)</span></li>
+        <li class="score-big" title="Birleşik okur puanı"><span class="star" aria-hidden="true">★</span>
+          <strong>{{ b.score or '–' }}</strong><span class="muted small"> / 5</span></li>
         <li><span class="heart" aria-hidden="true">♥</span> <strong data-favs>{{ b.favs }}</strong> <span class="muted small">favori</span></li>
+        <li><strong>{{ b.readers }}</strong> <span class="muted small">okur</span></li>
         <li><a href="#yorumlar"><strong>{{ comment_total }}</strong> <span class="small">yorum</span></a></li>
       </ul>
+      <p class="small muted score-detail">
+        {%- if b.src_score %}{{ b.src_site }} okurları {{ '%.1f'|format(b.src_score) }} ({{ b.src_count|num }} oy), {% endif -%}
+        buradaki okurlar <span data-avg>{{ b.rating or '–' }}</span> (<span data-votes>{{ b.votes }}</span> oy)</p>
       <div class="bar"><span style="width: {{ b.pct }}%"></span></div>
       <p class="small muted">{{ b.done|num }} / {{ b.total|num }} bölüm Türkçe
         {%- if mine %}, sen {{ mine.chapter }}. bölümdesin{% endif %}</p>
@@ -55,12 +61,25 @@
     </div>
   </div>
 
-  {% if b.description %}
-  <details class="about">
-    <summary>Tanıtım (sitedeki İngilizce metin)</summary>
-    <p>{{ b.description }}</p>
-  </details>
-  {% endif %}
+  <section class="about-book">
+    <div class="about-text">
+      <h2>Tanıtım</h2>
+      {% if b.description %}
+      {% for para in b.description.split('\n') if para.strip() %}<p>{{ para }}</p>{% endfor %}
+      <p class="small muted">Kaynak sitedeki İngilizce tanıtım.</p>
+      {% else %}<p class="muted">Tanıtım yok.</p>{% endif %}
+    </div>
+    <dl class="facts">
+      {% if info.alt %}<div><dt>Diğer adları</dt><dd>{{ info.alt|join(', ') }}</dd></div>{% endif %}
+      {% if info.authors or b.author %}<div><dt>Yazar</dt><dd>{{ (info.authors or [b.author])|join(', ') }}</dd></div>{% endif %}
+      {% if info.lang or b.origin %}<div><dt>Orijinal dil</dt><dd>{{ LANGS_TR.get(info.lang, info.lang) if info.lang else ORIGINS[b.origin] }}</dd></div>{% endif %}
+      {% if info.status %}<div><dt>Orijinal eser</dt><dd>{{ WORK_STATUS.get(info.status|lower, info.status) }}</dd></div>{% endif %}
+      {% if info.source %}<div><dt>İngilizce çeviri</dt><dd>{{ info.source }}</dd></div>{% endif %}
+      <div><dt>Bölüm</dt><dd>{{ b.total|num }} ({{ b.done|num }} Türkçe)</dd></div>
+      {% if b.genre_list %}<div><dt>Türler</dt><dd>{{ b.genre_list|join(', ') }}</dd></div>{% endif %}
+      {% if b.src_site %}<div><dt>Kaynak</dt><dd>{{ b.src_site }}</dd></div>{% endif %}
+    </dl>
+  </section>
 
   <section class="chapters" data-search-url="{{ url_for('search', slug=b.slug) }}" data-read-base="{{ url_for('book', slug=b.slug) }}">
     <div class="chapters-head">

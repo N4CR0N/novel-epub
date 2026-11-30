@@ -65,12 +65,28 @@
   window.addEventListener("pagehide", save);
 
   var pos = parseFloat(art.dataset.pos || "0");
+  var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function note(text) {
+    var n = document.createElement("div");
+    n.className = "resume-note";
+    n.setAttribute("role", "status");
+    n.textContent = text;
+    document.body.appendChild(n);
+    setTimeout(function () { n.classList.add("out"); }, 2600);
+    setTimeout(function () { n.remove(); }, 3200);
+  }
   window.addEventListener("load", function () {
     paint();
     if (location.hash) return;  // yoruma giden bağlantı: konuma kaydırma, konumu da değiştirme
-    if (pos > 0.02) window.scrollTo(0, pos * span());
-    paint();
-    save();
+    if (pos <= 0.02) { save(); return; }
+    // Yazı tipleri yüklenince metnin boyu kesinleşir; sonra kaldığın yere kayarak in.
+    var ready = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+    ready.then(function () {
+      setTimeout(function () {
+        window.scrollTo({ top: pos * span(), behavior: calm ? "auto" : "smooth" });
+        note("Kaldığın yerden devam ediyorsun (%" + Math.round(pos * 100) + ")");
+      }, 120);
+    });
   });
 
   document.addEventListener("keydown", function (e) {

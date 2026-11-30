@@ -185,7 +185,7 @@ def test_favorites_ratings_and_profile(client):
     client.post("/profil", data={"hakkinda": "Lorem okur"})
     assert "Lorem okur" in client.get("/profil/okur").get_data(as_text=True)
     assert client.get("/profil/yok-boyle").status_code == 404
-    assert "4.0 <span class=\"muted\">(1)" in client.get("/kitaplar?sira=puan").get_data(as_text=True)
+    assert "4.0 <span class=\"muted\">(1 oy)" in client.get("/kitaplar?sira=puan").get_data(as_text=True)
 
 
 def test_comments_replies_likes_spoilers_and_delete(client, tmp_path):
@@ -242,3 +242,57 @@ def test_finished_chapter_points_to_next_on_home(client):
     client.post("/api/ilerleme", json={"kitap": "ornek-suren", "bolum": 2, "konum": 1.0})
     home = client.get("/").get_data(as_text=True)
     assert "Sonraki bölüme geç" in home and "/kitap/ornek-suren/3" in home
+
+
+FWN_PAGE = """<script type="application/ld+json">{"@type":"Book","aggregateRating":{"@type":"AggregateRating",
+"ratingValue":4,"bestRating":5,"ratingCount":523}}</script>
+<span class="glyphicon" title="Alternative names"></span> <div class="right"> <span class="s1">Lorem One, 洛伦</span> </div>
+<span class="glyphicon" title="Author"></span> <div class="right"><a>Ipsum Dolor</a>, <a>伊普</a></div>
+<span class="glyphicon" title="Status"></span> <div class="right"> <span><a>OnGoing</a></span> </div>
+<span class="glyphicon" title="Original Language"></span> <div class="right"><a>Chinese Novel</a></div>"""
+NF_PAGE = """<div><h3>Author:</h3><a>Lorem</a></div><div><h3>Alternative names:</h3>LI, 洛伦</div>
+<input type="hidden" id="rateVal" value="8.6"> <em>Rating: <strong><span>8.6</span></strong>/<span>10</span> from
+ <strong><span>16988</span> ratings</strong></em>"""
+
+
+def test_source_rating_and_info_parsers():
+    assert site.parse_rating(FWN_PAGE) == (4.0, 523)
+    assert site.parse_rating(NF_PAGE) == (4.3, 16988)
+    assert site.parse_rating("<html></html>") is None
+    info = site.parse_info(FWN_PAGE)
+    assert info["alt"] == ["Lorem One", "洛伦"] and info["authors"] == ["Ipsum Dolor", "伊普"]
+    assert info["status"] == "OnGoing" and info["lang"] == "Chinese Novel"
+    assert site.parse_info(NF_PAGE)["alt"] == ["LI", "洛伦"]
+
+
+def test_source_ratings_feed_scores_popularity_and_book_facts(tmp_path):
+    lib = tmp_path / "kutuphane"
+    _book(lib, "ornek-tamam", "Tamam Kitap", 3, 3, active=False)
+    _book(lib, "ornek-suren", "Süren Kitap", 10, 4)
+    site.Users(tmp_path / "veri" / "kullanicilar.json").add("okur", "gizli-sifre")
+    pages = {"https://ornek.test/ornek-tamam": FWN_PAGE, "https://ornek.test/ornek-suren": NF_PAGE}
+    store = site.SourceRatings(tmp_path / "veri" / "kaynak-puan.json", pages.get)
+    store.refresh([("ornek-tamam", "https://ornek.test/ornek-tamam"), ("ornek-suren", "https://ornek.test/ornek-suren")],
+                  wait=0)
+    assert store.get()["ornek-suren"]["count"] == 16988
+    app = site.create_app(lib, tmp_path / "veri")
+    c = app.test_client()
+    login(c)
+    home = c.get("/").get_data(as_text=True)
+    assert "En popüler" in home and "En yüksek puanlılar" in home
+    assert home.index("Süren Kitap", home.index("En popüler")) < home.index("Tamam Kitap", home.index("En popüler"))
+    book = c.get("/kitap/ornek-tamam").get_data(as_text=True)
+    assert "Diğer adları" in book and "Lorem One" in book and "Yazılmaya devam ediyor" in book and "Çince" in book
+    assert "Tanıtım" in book and "Lorem ipsum." in book and "<details class=\"about\"" not in book
+    browse = c.get("/kitaplar?sira=populer").get_data(as_text=True)
+    assert browse.index("Süren Kitap") < browse.index("Tamam Kitap")
+
+
+def test_profile_lists_can_be_filtered_by_genre(client):
+    login(client)
+    for slug in ("ornek-tamam", "ornek-suren"):
+        client.post("/api/favori", json={"kitap": slug})
+    html = client.get("/profil/okur?sekme=favoriler&tur=Romantik").get_data(as_text=True)
+    assert "Filtrele" in html and "Tamam Kitap" in html and "Süren Kitap" not in html
+    html = client.get("/profil/okur?sekme=favoriler&tur=Xianxia&tur=Romantik").get_data(as_text=True)
+    assert "Bu filtreye uyan kitap yok" in html
