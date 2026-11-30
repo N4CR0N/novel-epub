@@ -97,6 +97,7 @@
 {% block main %}
 <article class="chapter" data-book="{{ b.slug }}" data-index="{{ ch.index }}" data-pos="{{ pos }}"
          data-save="{{ url_for('save_progress') }}"
+         data-ses="{{ url_for('speech_audio', slug=b.slug, index=ch.index, start=0)[:-2] }}" data-sesler="{{ url_for('speech_voices') }}"
          {% if prev_i %}data-prev="{{ url_for('read', slug=b.slug, index=prev_i) }}"{% endif %}
          {% if next_i %}data-next="{{ url_for('read', slug=b.slug, index=next_i) }}"{% endif %}>
   <h1>{{ ch.title }}</h1>
@@ -124,7 +125,7 @@
   </div>
   <label class="tts-opt">Hız <select data-tts-rate>{% for r in ['0.8', '0.9', '1', '1.1', '1.25', '1.5', '1.75'] %}<option value="{{ r }}"{% if r == '1' %} selected{% endif %}>{{ r }}×</option>{% endfor %}</select></label>
   <label class="tts-opt">Ses <select data-tts-voice></select></label>
-  <label class="tts-opt">Ton <select data-tts-pitch><option value="0.85">Kalın</option><option value="1" selected>Normal</option><option value="1.15">İnce</option></select></label>
+  <label class="tts-opt" data-tts-pitch-wrap>Ton <select data-tts-pitch><option value="0.85">Kalın</option><option value="1" selected>Normal</option><option value="1.15">İnce</option></select></label>
   <label class="check tts-opt"><input type="checkbox" data-tts-auto checked> Bölüm bitince sonrakine geç</label>
   <button type="button" class="icon-button" data-tts-close aria-label="Sesli okumayı kapat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   <p class="small muted tts-msg" data-tts-msg hidden></p>

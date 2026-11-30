@@ -13,7 +13,7 @@ Depo herkese açık (MIT lisansı): gizli bilgi, kişisel bilgi, sunucu adresi a
 - `gelistir.bat` (Windows): .venv kurar, uygulamayı **kaynak koddan** pencerede açar. Kod değişince pencereyi kapat-aç.
 - Elle: `python -m venv .venv && .venv\Scripts\pip install -r requirements.txt pywebview pytest`, sonra
   `.venv\Scripts\python uygulama.py` (pencere) ya da `python -m novel_epub` (tarayıcıda, 127.0.0.1:5000).
-- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 165 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
+- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 167 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
 - Veri klasörü: exe/kaynak klasöründe `kutuphane/` varsa orası; yoksa `Belgeler\Novel EPUB` (eski sürüm) varsa o, yoksa
   `Belgeler\WebNovel Downloader & Translator` (`NOVEL_EPUB_HOME` ile değişir).
   İçinde: `kutuphane/<kaynak>-<kitap>/` (ham/, ceviri[-dil]/, ceviri_eski/, sozluk[-dil].json, hafiza[-dil].json,
@@ -167,7 +167,11 @@ Aynı kitaba ikinci iş açılmaz (409 + süren işin id'si; `pipeline._ACTIVE_B
   gün serisi, son 30 gün, türler; `Europe/Istanbul`). Kitap sayfası: "Karakterler ve terimler" (`/api/rehber/<slug>`:
   sozluk.json + hafiza.json karakterleri, notlar spoiler gizli). Yorumda emoji ve resim/GIF (`/yorum-resim/`, sihirli bayttan
   tür, ≤3 MB; CSP img-src `blob:` önizleme için). Sesli okuma (Web Speech, paragraf paragraf, hız/ses, bölüm bitince
-  sonrakine). PWA: `/manifest.webmanifest`, `/sw.js` (önek yerleştirilir; statik + kapak önbellekte, bölümler ağ önce/önbellek
+  sonrakine; 2026-12-01'den beri sunucu sesleri: `tts.py` — Gemini TTS (Kore/Aoede kadın, Charon/Puck erkek; en doğal,
+  ücretsiz kotası sınırlı, ≤1400 karakterlik parçalar, 429'da 1 saat Piper'a düşer) + Piper (Fettah/Fahrettin/DFKI erkek, CC0
+  veri, sınırsız, modeller `/var/lib/devspace-mcp/piper`), ffmpeg ile MP3, `site-veri/ses/` önbelleği (800 MB, eskiler
+  silinir); `/api/sesler`, `/api/ses/<slug>/<n>/<başlangıç>?ses=` (X-Son = parçanın son paragrafı, X-Ses = kullanılan
+  ses); anahtar ortamdan ya da çalışma klasöründeki `.gemini_key`; cihaz sesleri yedek). PWA: `/manifest.webmanifest`, `/sw.js` (önek yerleştirilir; statik + kapak önbellekte, bölümler ağ önce/önbellek
   yedek, okuyucuda "sonraki 10 bölümü kaydet", `/cevrimdisi`), simgeler `static/site/icon-*.png`. Bildirim: `webpush.py`
   (VAPID ES256, içeriksiz dürtü; SW metni `/api/bildirimler`'den alır; yalnız bilinen push servislerine `push_endpoint_ok`),
   `calistir` 15 dk'da bir `notify_round` (favoriler + okuyor; ilk görüşte yalnız kaydeder, kitap başına 6 saatte bir),

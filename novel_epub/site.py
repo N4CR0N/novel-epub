@@ -673,7 +673,7 @@ def _client_ip() -> str:
 
 def create_app(library: Path, data: Path, queue_file: Path | None = None, secure: bool = False,
                fetch_cover=None, fetch_page=None, notify_every: float = 0, push_post=None,
-               manga_root: Path | None = None, manga_pages=None) -> Flask:
+               manga_root: Path | None = None, manga_pages=None, speech=None) -> Flask:
     base = Path(__file__).parent
     app = Flask(__name__, template_folder=str(base / "templates" / "site"), static_folder=str(base / "static" / "site"),
                 static_url_path="/static")
@@ -727,6 +727,9 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
                         "done": len(done), "total": total, "top": max(done) if done else 0,
                         "pct": int(len(done) * 100 / total) if total else 0, "rank": m.get("rank") or 10 ** 6})
         return out
+    from .tts import Speech
+
+    voice = speech or Speech(data / "ses")
     source_ratings = SourceRatings(data / "kaynak-puan.json", fetch_page)
     synopses = Synopses(data / "tanitim.json")
     avatars = data / "avatar"
@@ -805,7 +808,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         resp.headers["Content-Security-Policy"] = (
             "default-src 'self'; img-src 'self' data: blob: https://uploads.mangadex.org https://*.mangadex.network; style-src 'self' https://fonts.googleapis.com; "
             "style-src-attr 'unsafe-inline'; "
-            "font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; "
+            "font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; "
             "form-action 'self'; base-uri 'none'")
         if request.endpoint not in ("static",):
             resp.headers.setdefault("Cache-Control", "no-store")
@@ -1283,6 +1286,40 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         next_i = min((i for i in done if i > index), default=None)
         return render_template("manga_read.html", m=m, slug=slug, ch=data, pages=pages, prev_i=prev_i, next_i=next_i,
                                missing=not url_of, ready_made=data.get("source") == "tr", nav="manga")
+
+    # --- sesli okuma (sunucu sesleri) --------------------------------------------------------------------------------
+    @app.get("/api/sesler")
+    def speech_voices():
+        return jsonify(voice.available())
+
+    @app.get("/api/ses/<slug>/<int:index>/<int:start>")
+    def speech_audio(slug: str, index: int, start: int):
+        """Bölümün `start`. paragrafından (0 = başlık) başlayan parçanın MP3'ü; X-Son = parçanın son paragrafı."""
+        from .tts import FALLBACK, VOICES, QuotaError, chunk
+
+        ch = lib.chapter(slug, index) if lib.meta(slug) else None
+        vid = request.args.get("ses", FALLBACK)
+        if not ch or vid not in VOICES:
+            abort(404)
+        texts = [ch["title"]] + list(ch["paragraphs"])
+        if not 0 <= start < len(texts):
+            abort(404)
+        used = vid
+        end, text = chunk(texts, start, voice.chunk_size(vid))
+        try:
+            mp3 = voice.audio(vid, text)
+        except QuotaError:
+            used = FALLBACK
+            end, text = chunk(texts, start, voice.chunk_size(used))
+            mp3 = voice.audio(used, text)
+        except Exception as e:  # sentez çöktü: istemci cihaz sesine döner
+            app.logger.warning("ses: %s", e)
+            return jsonify(error="Ses üretilemedi"), 502
+        resp = Response(mp3, mimetype="audio/mpeg")
+        resp.headers["X-Son"] = str(end)
+        resp.headers["X-Ses"] = used
+        resp.headers["Cache-Control"] = "private, max-age=86400"
+        return resp
 
     @app.get("/api/manga-sayfalar/<slug>/<int:index>")
     def manga_page_links(slug: str, index: int):
