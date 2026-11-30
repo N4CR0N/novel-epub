@@ -12,7 +12,7 @@
     <p class="login-quote">Doğu'nun uzun romanları,<br>bölüm bölüm Türkçe.</p>
   </aside>
   <section class="login" aria-labelledby="login-title">
-    <a class="brand" href="{{ url_for('login') }}"><span class="brand-mark" aria-hidden="true">K</span>Kitaplık</a>
+    <a class="brand" href="{{ url_for('login') }}">{% include "_logo.html" %}Kitaplık</a>
     <h1 id="login-title">Okumaya devam et</h1>
     <p class="muted">Hesabınla giriş yap; kaldığın bölüm seni bekliyor.</p>
     <form method="post" class="login-form">

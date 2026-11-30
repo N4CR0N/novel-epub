@@ -8,6 +8,7 @@
       <span class="seal{% if b.pct == 100 %} seal-full{% endif %}">{{ b|pct }}</span>
     </span>
     <div class="book-info">
+      {% if pick %}<p class="pick-badge"><span aria-hidden="true">✦</span> Çevirmenin seçimi</p>{% endif %}
       <h1>{{ b.title }}</h1>
       {% set info = b.info or {} %}
       {% if info.alt %}<p class="alt-names">{{ info.alt|join(' · ') }}</p>{% endif %}
@@ -25,9 +26,7 @@
         <li><strong>{{ b.readers }}</strong> <span class="muted small">okur</span></li>
         <li><a href="#yorumlar"><strong>{{ comment_total }}</strong> <span class="small">yorum</span></a></li>
       </ul>
-      <p class="small muted score-detail">
-        {%- if b.src_score %}{{ b.src_site }} okurları {{ '%.1f'|format(b.src_score) }} ({{ b.src_count|num }} oy), {% endif -%}
-        buradaki okurlar <span data-avg>{{ b.rating or '–' }}</span> (<span data-votes>{{ b.votes }}</span> oy)</p>
+      <p class="small muted score-detail">{{ b.score_n|num }} oy{% if b.votes %} (buradaki okurların ortalaması <span data-avg>{{ b.rating }}</span>){% else %}<span data-avg hidden></span>{% endif %}<span data-votes hidden>{{ b.votes }}</span></p>
       <div class="bar"><span style="width: {{ b.pct }}%"></span></div>
       <p class="small muted">{{ b.done|num }} / {{ b.total|num }} bölüm Türkçe
         {%- if mine %}, sen {{ mine.chapter }}. bölümdesin{% endif %}</p>
@@ -61,12 +60,29 @@
     </div>
   </div>
 
+  {% if pick and pick.note %}
+  <blockquote class="pick-note"><p>{{ pick.note }}</p><footer>Çevirmenin notu</footer></blockquote>
+  {% endif %}
+  {% if is_admin %}
+  <details class="admin-box">
+    <summary>Çevirmenin seçimi {{ '(seçili)' if pick else '' }}</summary>
+    <form method="post" action="{{ url_for('toggle_pick', slug=b.slug) }}">
+      <label class="small" for="secim-not">Kısa not (ana sayfada kitabın yanında görünür)</label>
+      <textarea id="secim-not" name="not" rows="2" maxlength="280">{{ pick.note if pick else '' }}</textarea>
+      <div class="form-row">
+        {% if pick %}<button type="submit" name="ekle" value="0" class="text-button">Seçimden çıkar</button>{% else %}<span></span>{% endif %}
+        <button type="submit" name="ekle" value="1" class="button small-button">{{ 'Notu kaydet' if pick else 'Seçime ekle' }}</button>
+      </div>
+    </form>
+  </details>
+  {% endif %}
+
   <section class="about-book">
     <div class="about-text">
       <h2>Tanıtım</h2>
-      {% if b.description %}
-      {% for para in b.description.split('\n') if para.strip() %}<p>{{ para }}</p>{% endfor %}
-      <p class="small muted">Kaynak sitedeki İngilizce tanıtım.</p>
+      {% set text = b.synopsis or b.description %}
+      {% if text %}
+      {% for para in text.split('\n') if para.strip() %}<p>{{ para }}</p>{% endfor %}
       {% else %}<p class="muted">Tanıtım yok.</p>{% endif %}
     </div>
     <dl class="facts">
@@ -74,52 +90,30 @@
       {% if info.authors or b.author %}<div><dt>Yazar</dt><dd>{{ (info.authors or [b.author])|join(', ') }}</dd></div>{% endif %}
       {% if info.lang or b.origin %}<div><dt>Orijinal dil</dt><dd>{{ LANGS_TR.get(info.lang, info.lang) if info.lang else ORIGINS[b.origin] }}</dd></div>{% endif %}
       {% if info.status %}<div><dt>Orijinal eser</dt><dd>{{ WORK_STATUS.get(info.status|lower, info.status) }}</dd></div>{% endif %}
-      {% if info.source %}<div><dt>İngilizce çeviri</dt><dd>{{ info.source }}</dd></div>{% endif %}
       <div><dt>Bölüm</dt><dd>{{ b.total|num }} ({{ b.done|num }} Türkçe)</dd></div>
       {% if b.genre_list %}<div><dt>Türler</dt><dd>{{ b.genre_list|join(', ') }}</dd></div>{% endif %}
-      {% if b.src_site %}<div><dt>Kaynak</dt><dd>{{ b.src_site }}</dd></div>{% endif %}
     </dl>
   </section>
 
-  <section class="chapters" data-search-url="{{ url_for('search', slug=b.slug) }}" data-read-base="{{ url_for('book', slug=b.slug) }}">
+  <section class="chapters" id="bolumler" data-list-url="{{ url_for('chapter_list', slug=b.slug) }}"
+           data-read-base="{{ url_for('book', slug=b.slug) }}" data-current="{{ mine.chapter if mine else '' }}">
     <div class="chapters-head">
-      <h2>Bölümler</h2>
-      <a class="small" href="{{ url_for('book', slug=b.slug, ters=(None if desc else 1)) }}">{{ 'Eskiden yeniye sırala' if desc else 'Yeniden eskiye sırala' }}</a>
+      <h2>Bölümler <span class="count">{{ b.total|num }}</span></h2>
       <input type="search" class="chapter-search" placeholder="Bölüm ara: numara ya da başlık" aria-label="Bölüm ara">
+      <button type="button" class="icon-button sort-toggle" data-sort aria-pressed="false"
+              title="Sıralama: baştan sona" aria-label="Sıralamayı ters çevir">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3"/></svg>
+      </button>
     </div>
-    <ol class="search-results" hidden></ol>
-    {% if pages > 1 %}
-    <nav class="pages" aria-label="Bölüm sayfaları">
-      {% set extra = '&ters=1' if desc else '' %}
-      {% if pages > 12 %}
-      {% if page > 1 %}<a href="?s={{ page - 1 }}{{ extra }}">Önceki 100</a>{% endif %}
-      <select class="page-select" aria-label="Bölüm aralığı" data-extra="{{ extra }}">
-        {% for p in range(1, pages + 1) %}
-        <option value="{{ p }}"{% if p == page %} selected{% endif %}>Bölüm {{ labels[p - 1] }}</option>
-        {% endfor %}
-      </select>
-      {% if page < pages %}<a href="?s={{ page + 1 }}{{ extra }}">Sonraki 100</a>{% endif %}
-      {% else %}
-      {% for p in range(1, pages + 1) %}
-      <a href="?s={{ p }}{{ extra }}"{% if p == page %} aria-current="page"{% endif %}>{{ labels[p - 1] }}</a>
-      {% endfor %}
-      {% endif %}
-    </nav>
-    {% endif %}
-    <ol class="chapter-list">
-      {% for c in chapters %}
-      <li{% if mine and mine.chapter == c.index %} class="here"{% endif %}>
-        {% if c.ready %}
-        <a href="{{ url_for('read', slug=b.slug, index=c.index) }}"><span class="num">{{ c.index }}</span><span class="ch-t">{{ c.title|short }}</span>{% if chapter_comments.get(c.index) %}<span class="ch-c" title="Yorum">{{ chapter_comments[c.index] }}</span>{% endif %}</a>
-        {% else %}
-        <span class="pending"><span class="num">{{ c.index }}</span>Henüz çevrilmedi</span>
-        {% endif %}
-      </li>
-      {% endfor %}
-    </ol>
+    <div class="chapter-box" data-own-scroll tabindex="0" aria-label="Bölüm listesi">
+      <ol class="chapter-list"><li class="muted loading">Bölümler yükleniyor…</li></ol>
+    </div>
+    {% if mine %}<p class="small"><button type="button" class="text-button" data-jump>Kaldığın bölüme git (Bölüm {{ mine.chapter }})</button></p>{% endif %}
   </section>
+
   {% include "_comments.html" %}
 </article>
 <script src="{{ asset('book.js') }}"></script>
+<script src="{{ asset('chapters.js') }}"></script>
 <script src="{{ asset('social.js') }}"></script>
 {% endblock %}

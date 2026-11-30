@@ -6,6 +6,7 @@
       {% if c.deleted %}<span class="muted">Silinmiş yorum</span>
       {% else %}<a class="comment-user" href="{{ url_for('profile', name=c.user) }}">{{ c.user }}</a>{% endif %}
       <span class="muted small">{{ ago(c.t) }}</span>
+      {% if c.chapter %}<a class="ch-tag" href="{{ url_for('read', slug=c.slug, index=c.chapter) }}">Bölüm {{ c.chapter }}</a>{% endif %}
     </p>
     {% if not c.deleted %}
     {% if c.spoiler %}

@@ -28,7 +28,7 @@
       if (e.ctrlKey || e.shiftKey || e.deltaX || !e.deltaY) return;
       var mouse = e.deltaMode === 1 || (Math.abs(e.deltaY) >= 50 && e.deltaY % 1 === 0);
       if (!mouse) return;  // dokunmatik yüzey zaten yumuşak
-      var el = e.target.closest && e.target.closest("textarea, select, .filters, .settings, [data-own-scroll]");
+      var el = e.target.closest && e.target.closest("textarea, select, dialog, .filters, .settings, [data-own-scroll]");
       if (el) return;
       e.preventDefault();
       var max = document.documentElement.scrollHeight - window.innerHeight;

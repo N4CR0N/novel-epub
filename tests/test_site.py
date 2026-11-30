@@ -62,10 +62,13 @@ def test_home_shows_progress_percent_and_status(client):
 def test_book_page_reader_and_progress(client):
     login(client)
     html = client.get("/kitap/ornek-suren").get_data(as_text=True)
-    assert "<span class=\"num\">4</span><span class=\"ch-t\">Lorem" in html and "Henüz çevrilmedi" in html and "4 / 10 bölüm" in html
+    assert "4 / 10 bölüm" in html and "data-list-url" in html
+    rows = client.get("/api/bolumler/ornek-suren").get_json()
+    assert len(rows) == 10 and rows[3] == [4, "Lorem", 1] and rows[6] == [7, "", 0]
     r = client.get("/kitap/ornek-suren/2")
     page = r.get_data(as_text=True)
     assert r.status_code == 200 and "Lorem paragraf 2." in page and "/kitap/ornek-suren/3" in page
+    assert page.count('class="chapter-nav') == 2 and "data-open-chapters" in page and "yorum-baslik" not in page
     assert client.get("/kitap/ornek-suren/7").status_code == 404  # çevrilmemiş
     assert client.post("/api/ilerleme", json={"kitap": "ornek-suren", "bolum": 2, "konum": 0.5}).status_code == 200
     assert "Devam et: Bölüm 2" in client.get("/kitap/ornek-suren").get_data(as_text=True)
@@ -188,24 +191,60 @@ def test_favorites_ratings_and_profile(client):
     assert "4.0 <span class=\"muted\">(1 oy)" in client.get("/kitaplar?sira=puan").get_data(as_text=True)
 
 
-def test_comments_replies_likes_spoilers_and_delete(client, tmp_path):
+def test_comments_live_on_the_book_page(client, tmp_path):
     login(client)
     r = client.post("/kitap/ornek-suren/yorum", data={"metin": "Lorem <b>yorum</b>", "bolum": "2"})
-    assert "/kitap/ornek-suren/2#yorum-1" in r.headers["Location"]
-    client.post("/kitap/ornek-suren/yorum", data={"metin": "Yanıt", "bolum": "2", "ust": "1"})
+    assert r.headers["Location"].endswith("/kitap/ornek-suren#yorum-1")
+    client.post("/kitap/ornek-suren/yorum", data={"metin": "Yanıt", "ust": "1"})
     client.post("/kitap/ornek-suren/yorum", data={"metin": "Gizli olay", "spoiler": "1"})
-    page = client.get("/kitap/ornek-suren/2").get_data(as_text=True)
-    assert "Lorem &lt;b&gt;yorum&lt;/b&gt;" in page and "Yanıt" in page and "Bölüm yorumları" in page
     book = client.get("/kitap/ornek-suren").get_data(as_text=True)
-    assert "Spoiler içeriyor" in book and 'class="ch-c"' in book
+    assert "Lorem &lt;b&gt;yorum&lt;/b&gt;" in book and "Yanıt" in book and "Spoiler içeriyor" in book
+    assert "yorum-baslik" not in client.get("/kitap/ornek-suren/2").get_data(as_text=True)
     assert client.post("/api/yorum/1/begen").get_json() == {"liked": True, "count": 1}
     assert client.post("/kitap/ornek-suren/yorum", data={"metin": "   "}).status_code == 302
     assert "Yorum boş olamaz" in client.get("/kitap/ornek-suren").get_data(as_text=True)
     client.post("/yorum/1/sil")  # yanıtı var: "silinmiş" diye kalır
-    page = client.get("/kitap/ornek-suren/2").get_data(as_text=True)
-    assert "Silinmiş yorum" in page and "Yanıt" in page
+    book = client.get("/kitap/ornek-suren").get_data(as_text=True)
+    assert "Silinmiş yorum" in book and "Yanıt" in book
+    assert "Son yorumlar" in client.get("/").get_data(as_text=True)
+
+
+def test_avatar_upload_and_translators_pick(client, tmp_path):
+    import io
+    login(client)
+    assert client.post("/profil/foto", data={"foto": (io.BytesIO(b"GIF89a"), "x.gif")}).status_code == 400
+    jpg = b"\xff\xd8\xff\xe0" + b"0" * 100
+    assert client.post("/profil/foto", data={"foto": (io.BytesIO(jpg), "x.jpg")}).status_code == 200
+    assert client.get("/avatar/okur").data == jpg
+    assert 'class="avatar photo' in client.get("/profil/okur").get_data(as_text=True)
+    assert client.post("/kitap/ornek-tamam/secim", data={"ekle": "1"}).status_code == 403  # yönetici değil
+    from novel_epub.community import Community
+    Community(tmp_path / "veri" / "topluluk.db").set_admin("okur")
+    client.post("/kitap/ornek-tamam/secim", data={"ekle": "1", "not": "Lorem öneri"})
     home = client.get("/").get_data(as_text=True)
-    assert "Son yorumlar" in home
+    assert "Çevirmenin seçimi" in home and "Lorem öneri" in home
+    assert "Çevirmenin seçimi" in client.get("/kitap/ornek-tamam").get_data(as_text=True)
+
+
+def test_synopsis_translation_is_cached_and_shown(tmp_path):
+    class R:
+        def __init__(self, text):
+            self.choices = [type("C", (), {"message": type("M", (), {"content": text})()})()]
+
+    store = site.Synopses(tmp_path / "tanitim.json")
+    calls = []
+
+    def fake(model, messages, **kw):
+        calls.append(model)
+        if model == "kotu":
+            raise RuntimeError("kota")
+        return R('{"ornek-tamam": "Lorem ipsum, Türkçe tanıtım metni burada."}')
+
+    n = store.translate_missing([("ornek-tamam", "Tamam", "Lorem ipsum.")], ["kotu", "iyi"], complete=fake, log=lambda m: None)
+    assert n == 1 and calls == ["kotu", "iyi"]
+    assert store.text("ornek-tamam", "Lorem ipsum.").startswith("Lorem ipsum, Türkçe")
+    assert store.text("ornek-tamam", "Değişti.") == ""  # tanıtım değişince eski çeviri kullanılmaz
+    assert store.translate_missing([("ornek-tamam", "Tamam", "Lorem ipsum.")], ["iyi"], complete=fake) == 0
 
 
 def test_comment_rate_limit(tmp_path):
@@ -283,6 +322,7 @@ def test_source_ratings_feed_scores_popularity_and_book_facts(tmp_path):
     assert home.index("Süren Kitap", home.index("En popüler")) < home.index("Tamam Kitap", home.index("En popüler"))
     book = c.get("/kitap/ornek-tamam").get_data(as_text=True)
     assert "Diğer adları" in book and "Lorem One" in book and "Yazılmaya devam ediyor" in book and "Çince" in book
+    assert "ornek.test" not in book and "Kaynak" not in book
     assert "Tanıtım" in book and "Lorem ipsum." in book and "<details class=\"about\"" not in book
     browse = c.get("/kitaplar?sira=populer").get_data(as_text=True)
     assert browse.index("Süren Kitap") < browse.index("Tamam Kitap")

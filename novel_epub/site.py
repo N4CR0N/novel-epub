@@ -72,7 +72,6 @@ def origin_of(meta: dict) -> str:
 
 
 ACTIVE_SECONDS = 45 * 60  # son çeviri bu kadar yeniyse kitap "çevriliyor"
-PAGE = 100  # kitap sayfasında bir sayfadaki bölüm sayısı
 
 
 def _write_json(path: Path, data) -> None:
@@ -482,6 +481,71 @@ class SourceRatings:
         threading.Thread(target=run, daemon=True).start()
 
 
+class Synopses:
+    """Tanıtımların Türkçesi (site-veri/tanitim.json): kitap → {"src": özgün metnin özeti, "tr": çeviri}."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+
+    def get(self) -> dict:
+        try:
+            return json.loads(self.path.read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    @staticmethod
+    def digest(text: str) -> str:
+        import hashlib
+
+        return hashlib.sha1((text or "").strip().encode("utf-8")).hexdigest()[:16]
+
+    def text(self, slug: str, original: str) -> str:
+        hit = self.get().get(slug) or {}
+        return hit.get("tr", "") if hit.get("src") == self.digest(original) else ""
+
+    def translate_missing(self, books: list[tuple[str, str, str]], models: list[str], complete=None, batch: int = 8,
+                          log=print) -> int:
+        """books: (kitap, ad, İngilizce tanıtım). Çevirisi olmayan ya da tanıtımı değişenleri çevirir."""
+        from . import llm, providers
+
+        done = self.get()
+        todo = [(slug, title, desc) for slug, title, desc in books
+                if desc.strip() and (done.get(slug) or {}).get("src") != self.digest(desc)]
+        count = 0
+        for k in range(0, len(todo), batch):
+            part = todo[k:k + batch]
+            items = {slug: {"ad": title, "metin": desc} for slug, title, desc in part}
+            prompt = (
+                "Aşağıdaki web romanı tanıtımlarını Türkçeye çevir. Çağdaş, akıcı ve sade bir Türkçe kullan; "
+                "anlatım geçmiş zaman değil, tanıtım dili (geniş/şimdiki zaman) olsun. Karakter ve yer adlarını "
+                "olduğu gibi bırak, kitap adını çevirme. Paragraf aralarını \\n\\n ile koru. Reklam, site adı ya "
+                "da 'Read more' gibi parçalar varsa at. Yalnız JSON döndür: {\"<kimlik>\": \"<Türkçe tanıtım>\"}.\n\n"
+                + json.dumps(items, ensure_ascii=False))
+            out = None
+            for model in models:
+                pid, _ = llm.split(model)
+                key = os.environ.get(providers.ENV_KEYS.get(pid, ""), "") or None
+                try:
+                    r = (complete or llm.completion)(model, [{"role": "user", "content": prompt}], api_key=key,
+                                                     temperature=0.4, response_format={"type": "json_object"})
+                    raw = r.choices[0].message.content or ""
+                    raw = re.sub(r"^```(?:json)?|```$", "", raw.strip()).strip()
+                    out = json.loads(raw)
+                    break
+                except Exception as e:  # sıradaki modeli dene
+                    log(f"tanıtım: {model} olmadı ({type(e).__name__}: {str(e)[:120]})")
+            if not isinstance(out, dict):
+                continue
+            done = self.get()
+            for slug, title, desc in part:
+                tr = out.get(slug)
+                if isinstance(tr, str) and len(tr.strip()) > 20:
+                    done[slug] = {"src": self.digest(desc), "tr": tr.strip()}
+                    count += 1
+            _write_json(self.path, done)
+        return count
+
+
 def popularity(b: dict) -> float:
     """Popülerlik: kaynak sitedeki oy sayısı (logaritmik) + buradaki okur, favori, puan, yorum."""
     import math
@@ -544,6 +608,8 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     shelf_store = Shelf(data / "liste.json")
     social = Community(data / "topluluk.db")
     source_ratings = SourceRatings(data / "kaynak-puan.json", fetch_page)
+    synopses = Synopses(data / "tanitim.json")
+    avatars = data / "avatar"
     covers = data / "kapak"
     fails: dict[str, list[float]] = {}
     cover_lock = threading.Lock()
@@ -560,9 +626,13 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
 
     app.jinja_env.globals["asset"] = asset
 
+    def has_avatar(name: str) -> bool:
+        return bool(name) and (avatars / f"{name}.jpg").exists()
+
     @app.context_processor
     def current_user():
-        return {"user": session.get("user")}
+        u = session.get("user")
+        return {"user": u, "has_avatar": has_avatar, "is_admin": social.is_admin(u)}
 
     def all_books() -> list[dict]:
         """Kitaplar + puan (kaynak site + buradaki okurlar), favori, okur ve yorum sayısı."""
@@ -576,6 +646,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
             s_ = src.get(b["slug"], {})
             b["src_score"], b["src_count"], b["src_site"] = s_.get("score"), s_.get("count", 0), s_.get("site", "")
             b["info"] = s_.get("info", {})
+            b["synopsis"] = synopses.text(b["slug"], b["description"])
             # Birleşik puan: kaynak puanı SOURCE_WEIGHT oy gibi, buradaki her oy bir oy.
             w = SOURCE_WEIGHT if b["src_score"] else 0
             n = w + b["votes"]
@@ -584,9 +655,8 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         source_ratings.refresh_async([(b["slug"], (lib.meta(b["slug"]) or {}).get("url", "")) for b in books])
         return books
 
-    def back_to(slug: str, chapter: int, anchor: str = "yorumlar") -> Response:
-        target = url_for("read", slug=slug, index=chapter) if chapter else url_for("book", slug=slug)
-        return redirect(f"{target}#{anchor}")
+    def back_to(slug: str, chapter: int = 0, anchor: str = "yorumlar") -> Response:
+        return redirect(f"{url_for('book', slug=slug)}#{anchor}")
     app.jinja_env.filters["num"] = lambda n: f"{int(n or 0):,}".replace(",", ".")
     # Listede numara ayrı sütunda: başlıktaki "Bölüm 12:" tekrarını at.
     app.jinja_env.filters["short"] = lambda t: re.sub(r"^\s*(Bölüm|Chapter)\s*\d+\s*[:.\-–—]?\s*", "", t or "") or t
@@ -685,14 +755,21 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         for b in shelf:
             for g in b["genre_list"]:
                 genre_count[g] = genre_count.get(g, 0) + 1
-        top_genres = sorted(genre_count, key=lambda g: (-genre_count[g], g))[:14]
+        top_genres = sorted(genre_count, key=lambda g: (-genre_count[g], g))[:12]
+        genre_covers = {g: [b["slug"] for b in sorted(shelf, key=lambda b: -popularity(b)) if g in b["genre_list"]][:3]
+                        for g in top_genres}
         hero = (active or sorted(shelf, key=lambda b: -b["last"]) or [None])[0]
         hero_at = (mine.get(hero["slug"]) or {}).get("chapter") if hero else None
         hero_first = lib.first_ready(hero["slug"]) if hero and not hero_at else None
         popular = sorted(shelf, key=lambda b: -popularity(b))[:6]
+        by_slug = {b["slug"]: b for b in books}
+        picks = [{**by_slug[p_["slug"]], "note": p_["note"]} for p_ in social.picks() if p_["slug"] in by_slug]
         top_rated = sorted([b for b in shelf if b["score"]], key=lambda b: (-b["score"], -b["score_n"]))[:12]
         return render_template("home.html", shelf=shelf, waiting=waiting, cont=cont[:4], active=active,
                                hero=hero, hero_at=hero_at, hero_first=hero_first, popular=popular, top_rated=top_rated,
+                               picks=picks, genre_covers=genre_covers,
+                               n_ongoing=sum(1 for b in shelf if b["status"] in ("suruyor", "yarim")),
+                               n_done=sum(1 for b in shelf if b["status"] == "tamam"),
                                today=sum(b.get("day", 0) for b in books),
                                finished=finished[:12], recent=lib.recent(8), top_genres=top_genres,
                                ongoing=[b for b in shelf if b["status"] in ("suruyor", "yarim")],
@@ -798,8 +875,11 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     def add_comment(slug: str):
         if not lib.book(slug):
             abort(404)
-        chapter = request.form.get("bolum", 0, type=int) or 0
+        chapter = 0  # yorumlar yalnız kitap sayfasında
         parent = request.form.get("ust", type=int)
+        if parent:  # eski bölüm yorumuna yanıt: aynı yere bağlanır
+            chapter = next((c["chapter"] for c in social.comments(slug, None, session["user"])
+                            if c["id"] == parent), 0)
         try:
             cid = social.add_comment(session["user"], slug, chapter, request.form.get("metin", ""),
                                      bool(request.form.get("spoiler")), parent)
@@ -823,10 +903,11 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
             abort(404)
         return jsonify(liked=res[0], count=res[1])
 
-    def comment_context(slug: str, chapter: int) -> dict:
+    def comment_context(slug: str) -> dict:
+        """Kitap sayfasındaki yorumlar (eskiden bölümlere yazılmış olanlar da, bölüm numarasıyla)."""
         order = "top" if request.args.get("yorum") == "begeni" else "new"
-        return {"comments": social.comments(slug, chapter, session["user"], order), "comment_order": order,
-                "comment_total": social.comment_count(slug, chapter), "comment_chapter": chapter,
+        return {"comments": social.comments(slug, None, session["user"], order), "comment_order": order,
+                "comment_total": social.comment_count(slug), "comment_chapter": 0,
                 "comment_error": session.pop("comment_error", ""), "comment_draft": session.pop("comment_draft", "")}
 
     @app.post("/api/liste")
@@ -841,27 +922,61 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         b = next((x for x in all_books() if x["slug"] == slug), None)
         if not b:
             abort(404)
-        m = lib.meta(slug) or {}
         titles = lib.titles(slug)
-        chapters = [{"index": c.get("index"), "title": titles.get(c.get("index")) or c.get("title") or "",
-                     "ready": c.get("index") in titles} for c in (m.get("chapters") or [])]
-        pages = max(1, (len(chapters) + PAGE - 1) // PAGE)
         mine = progress.get(session["user"]).get(slug)
-        first_ready = min(titles) if titles else None
-        desc = request.args.get("ters") == "1"
-        if desc:
-            chapters.reverse()
-        at = next((k for k, c in enumerate(chapters) if mine and c["index"] == mine["chapter"]), 0)
-        page = min(max(1, request.args.get("s", at // PAGE + 1, type=int)), pages)
-        labels = [f"{chapters[(p - 1) * PAGE]['index']}–{chapters[min(p * PAGE, len(chapters)) - 1]['index']}"
-                  for p in range(1, pages + 1)] if chapters else []
-        return render_template("book.html", b=b, chapters=chapters[(page - 1) * PAGE: page * PAGE], page=page,
-                               pages=pages, page_size=PAGE, mine=mine, first_ready=first_ready, desc=desc, labels=labels,
-                               newest=sorted(titles)[-1] if titles else None,
+        pick = next((p_ for p_ in social.picks() if p_["slug"] == slug), None)
+        return render_template("book.html", b=b, mine=mine, first_ready=min(titles) if titles else None,
+                               newest=max(titles) if titles else None,
                                listed=slug in shelf_store.get(session["user"]), nav="browse",
                                favorite=slug in social.favorites(session["user"]),
-                               my_rating=social.my_rating(session["user"], slug),
-                               chapter_comments=social.chapter_comment_counts(slug), **comment_context(slug, 0))
+                               my_rating=social.my_rating(session["user"], slug), pick=pick,
+                               **comment_context(slug))
+
+    @app.get("/api/bolumler/<slug>")
+    def chapter_list(slug: str):
+        """Bölüm listesi (kitap sayfasındaki kaydırmalı liste ve okuyucudaki bölüm seçici): [[no, başlık, hazır]]."""
+        m = lib.meta(slug)
+        if not m:
+            abort(404)
+        titles = lib.titles(slug)
+        short = re.compile(r"^\s*(Bölüm|Chapter)\s*\d+\s*[:.\-–—]?\s*")
+        rows = []
+        for c in m.get("chapters") or []:
+            i = c.get("index")
+            t = titles.get(i)
+            rows.append([i, short.sub("", t or "") or (t or ""), 1] if t else [i, "", 0])
+        return jsonify(rows)
+
+    @app.post("/kitap/<slug>/secim")
+    def toggle_pick(slug: str):
+        if not social.is_admin(session["user"]) or not lib.book(slug):
+            abort(403)
+        social.set_pick(slug, session["user"], request.form.get("ekle") == "1", request.form.get("not", ""))
+        return redirect(url_for("book", slug=slug))
+
+    @app.get("/avatar/<name>")
+    def avatar(name: str):
+        f = avatars / f"{name}.jpg"
+        if "/" in name or not f.exists():
+            abort(404)
+        resp = send_file(f.resolve(), mimetype="image/jpeg", max_age=3600)
+        resp.headers["Cache-Control"] = "private, max-age=3600"
+        return resp
+
+    @app.post("/profil/foto")
+    def upload_avatar():
+        f = request.files.get("foto")
+        blob = f.read(400_001) if f else b""
+        if not blob or len(blob) > 400_000 or blob[:3] != b"\xff\xd8\xff":
+            abort(400)
+        avatars.mkdir(parents=True, exist_ok=True)
+        (avatars / f"{session['user']}.jpg").write_bytes(blob)
+        return jsonify(ok=True, url=url_for("avatar", name=session["user"], v=int(time.time())))
+
+    @app.post("/profil/foto/sil")
+    def delete_avatar():
+        (avatars / f"{session['user']}.jpg").unlink(missing_ok=True)
+        return redirect(url_for("profile", name=session["user"]))
 
     @app.get("/kitap/<slug>/<int:index>")
     def read(slug: str, index: int):
@@ -874,8 +989,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         next_i = min((i for i in titles if i > index), default=None)
         mine = progress.get(session["user"]).get(slug)
         pos = mine["pos"] if mine and mine.get("chapter") == index else 0
-        return render_template("read.html", b=b, ch=ch, prev_i=prev_i, next_i=next_i, pos=pos, last_i=max(titles),
-                               **comment_context(slug, index))
+        return render_template("read.html", b=b, ch=ch, prev_i=prev_i, next_i=next_i, pos=pos, last_i=max(titles))
 
     @app.post("/api/ilerleme")
     def save_progress():
@@ -971,6 +1085,13 @@ def main(argv: list[str] | None = None) -> None:
     u.add_argument("ad")
     u.add_argument("--sifre")
     u.add_argument("--veri", default="site-veri")
+    y = sub.add_parser("yonetici-ekle", help="kullanıcıyı yönetici yapar (Çevirmenin seçimi)")
+    y.add_argument("ad")
+    y.add_argument("--veri", default="site-veri")
+    t = sub.add_parser("tanitim", help="tanıtımı Türkçesi olmayan kitapları çevirir (anahtar ortam değişkeninden)")
+    t.add_argument("--kutuphane", default="kutuphane")
+    t.add_argument("--veri", default="site-veri")
+    t.add_argument("--model", default="gemini-3.5-flash-lite, gemini-3.1-flash-lite")
     r = sub.add_parser("calistir", help="siteyi başlatır")
     r.add_argument("--kutuphane", default="kutuphane")
     r.add_argument("--veri", default="site-veri")
@@ -984,6 +1105,17 @@ def main(argv: list[str] | None = None) -> None:
         pw = a.sifre or secrets.token_urlsafe(9)
         Users(Path(a.veri) / "kullanicilar.json").add(a.ad, pw)
         print(f"{a.ad} eklendi." + ("" if a.sifre else f" Şifre: {pw}"))
+        return
+    if a.cmd == "yonetici-ekle":
+        Community(Path(a.veri) / "topluluk.db").set_admin(a.ad)
+        print(f"{a.ad} yönetici.")
+        return
+    if a.cmd == "tanitim":
+        lib = Library(Path(a.kutuphane))
+        items = [(b["slug"], b["title"], b["description"]) for b in lib.books()]
+        n = Synopses(Path(a.veri) / "tanitim.json").translate_missing(
+            items, [m.strip() for m in a.model.split(",") if m.strip()])
+        print(f"{n} tanıtım çevrildi.")
         return
     from werkzeug.serving import run_simple
 
