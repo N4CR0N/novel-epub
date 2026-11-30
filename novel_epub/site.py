@@ -1295,11 +1295,11 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     @app.get("/api/ses/<slug>/<int:index>/<int:start>")
     def speech_audio(slug: str, index: int, start: int):
         """Bölümün `start`. paragrafından (0 = başlık) başlayan parçanın MP3'ü; X-Son = parçanın son paragrafı."""
-        from .tts import FALLBACK, VOICES, QuotaError, chunk
+        from .tts import FALLBACK, QuotaError, chunk
 
         ch = lib.chapter(slug, index) if lib.meta(slug) else None
         vid = request.args.get("ses", FALLBACK)
-        if not ch or vid not in VOICES:
+        if not ch or not voice.voice(vid):
             abort(404)
         texts = [ch["title"]] + list(ch["paragraphs"])
         if not 0 <= start < len(texts):

@@ -264,10 +264,10 @@
     var list = tr.slice().sort(function (a, b) { return quality(b) - quality(a) || a.name.localeCompare(b.name); });
     var keep = voiceSel.value;
     voiceSel.textContent = "";
-    var natural = server.filter(function (v) { return v.kind === "gemini"; });
+    var natural = server.filter(function (v) { return v.kind !== "piper"; });
     var free = server.filter(function (v) { return v.kind === "piper"; });
-    if (natural.length) { var g1 = group("En doğal (sunucu)"); natural.forEach(function (v) { option(g1, "srv:" + v.id, v.label.replace(/ \(en doğal\)$/, "") + (v.ok ? "" : " · bugünlük doldu")); }); }
-    if (free.length) { var g2 = group("Sınırsız (sunucu)"); free.forEach(function (v) { option(g2, "srv:" + v.id, v.label.replace(/ \(sınırsız\)$/, "")); }); }
+    if (natural.length) { var g1 = group("Doğal sesler"); natural.forEach(function (v) { option(g1, "srv:" + v.id, v.label.replace(/ \(en doğal\)$/, "") + (v.ok ? "" : " · bugünlük doldu")); }); }
+    if (free.length) { var g2 = group("Yedek (robotik, sınırsız)"); free.forEach(function (v) { option(g2, "srv:" + v.id, v.label.replace(/ \(sınırsız\)$/, "")); }); }
     if (list.length) {
       var g3 = group("Bu cihazın sesleri");
       list.forEach(function (v) {

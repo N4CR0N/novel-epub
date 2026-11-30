@@ -1,6 +1,11 @@
 """Okuma sitesi için sunucuda seslendirme (yalnız sunucu; exe'ye girmez).
 
-İki kaynak:
+Kaynaklar (en doğaldan sınırsıza; anahtarı olmayan gizlenir):
+- Google Cloud Text-to-Speech: Chirp 3 HD (en yeni, çok doğal) ve WaveNet Türkçe sesleri; ayda 1 milyon (Chirp 3 HD) /
+  4 milyon (WaveNet) karakter ücretsiz, faturalandırması açık bir Google Cloud projesinin API anahtarı gerekir
+  (`GOOGLE_TTS_KEY` ya da çalışma klasöründe `.google_tts_key`). Ses listesi API'den okunur.
+- Microsoft Azure Speech: Türkçenin en sevilen sinir ağı sesleri Emel (kadın) ve Ahmet (erkek); `AZURE_TTS_KEY` +
+  `AZURE_TTS_REGION` ya da `.azure_tts_key` (ilk satır anahtar, ikinci satır bölge, ör. westeurope).
 - Piper (açık kaynak, sunucuda çalışır, sınırsız): Türkçe erkek sesleri Fettah, Fahrettin, DFKI. Modeller
   `NOVEL_EPUB_PIPER_DIR` klasöründe (`tr_TR-<ad>-medium.onnx` + `.onnx.json`; veri kümeleri CC0).
 - Gemini TTS (en doğal, kadın ve erkek sesleri; ücretsiz kotası sınırlı): anahtar `GEMINI_API_KEY`. Kota bitince
@@ -20,8 +25,10 @@ import time
 import wave
 from pathlib import Path
 
-# id: (sağlayıcı, model/ses adı, görünen ad)
+# id: (sağlayıcı, model/ses adı, görünen ad) — Google sesleri API'den eklenir (`google-<ad>`)
 VOICES = {
+    "azure-emel": ("azure", "tr-TR-EmelNeural", "Emel · kadın (Microsoft)"),
+    "azure-ahmet": ("azure", "tr-TR-AhmetNeural", "Ahmet · erkek (Microsoft)"),
     "gemini-kore": ("gemini", "Kore", "Kore · kadın, sakin (en doğal)"),
     "gemini-aoede": ("gemini", "Aoede", "Aoede · kadın, ferah (en doğal)"),
     "gemini-charon": ("gemini", "Charon", "Charon · erkek, tok (en doğal)"),
@@ -33,7 +40,7 @@ VOICES = {
 FALLBACK = "piper-fettah"
 GEMINI_MODELS = ("gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts")
 STYLE = "Bir sesli kitap anlatıcısı gibi doğal, akıcı ve sakin bir tonla oku:\n\n"
-CHUNK = {"gemini": 1400, "piper": 1}  # gemini: bir istekte en çok bu kadar karakter (kotayı korur); piper: tek paragraf
+CHUNK = {"gemini": 1400, "piper": 1, "google": 1400, "azure": 1400}  # gemini: bir istekte en çok bu kadar karakter (kotayı korur); piper: tek paragraf
 
 
 class QuotaError(RuntimeError):
@@ -58,9 +65,56 @@ class Speech:
             key = Path(".gemini_key").read_text().strip()
         return key
 
+    def _file_key(self, env: str, name: str) -> list[str]:
+        if os.environ.get(env):
+            return [os.environ[env], os.environ.get(env.replace("_KEY", "_REGION"), "")]
+        f = Path(name)
+        return [x.strip() for x in f.read_text().splitlines()] + ["", ""] if f.exists() else ["", ""]
+
+    def google_key(self) -> str:
+        return self._file_key("GOOGLE_TTS_KEY", ".google_tts_key")[0]
+
+    def azure_key(self) -> tuple[str, str]:
+        k = self._file_key("AZURE_TTS_KEY", ".azure_tts_key")
+        return k[0], (k[1] or "westeurope")
+
+    _google_list: tuple[float, dict] = (0.0, {})
+
+    def google_voices(self) -> dict:
+        """Google'ın Türkçe Chirp 3 HD ve WaveNet sesleri (günde bir kez API'den)."""
+        key = self.google_key()
+        if not key:
+            return {}
+        at, cached = self._google_list
+        if cached and time.time() - at < 86400:
+            return cached
+        from curl_cffi import requests
+
+        try:
+            r = requests.get("https://texttospeech.googleapis.com/v1/voices", params={"languageCode": "tr-TR", "key": key},
+                             timeout=20)
+            items = r.json().get("voices") or []
+        except Exception:
+            return cached
+        out = {}
+        for v in sorted(items, key=lambda v: ("Chirp3-HD" not in v["name"], "Wavenet" not in v["name"], v["name"])):
+            n = v["name"]
+            if "Chirp3-HD" not in n and "Wavenet" not in n:
+                continue  # Standard sesler eski ve robotik
+            who = "kadın" if v.get("ssmlGender") == "FEMALE" else "erkek"
+            short = n.split("-")[-1]
+            out["google-" + n] = ("google", n, f"{short} · {who} (Google {'HD' if 'Chirp3' in n else 'WaveNet'})")
+        self._google_list = (time.time(), out)
+        return out
+
+    def voice(self, vid: str):
+        return VOICES.get(vid) or self.google_voices().get(vid)
+
     def available(self) -> list[dict]:
         out = []
-        for vid, (kind, name, label) in VOICES.items():
+        for vid, (kind, name, label) in {**self.google_voices(), **VOICES}.items():
+            if kind == "azure" and not self.azure_key()[0]:
+                continue
             if kind == "piper" and not (self.piper_dir / f"tr_TR-{name}-medium.onnx").exists():
                 continue
             if kind == "gemini" and not (self.gemini_key() or self.post):
@@ -70,22 +124,25 @@ class Speech:
         return out
 
     def chunk_size(self, voice: str) -> int:
-        return CHUNK[VOICES[voice][0]]
+        return CHUNK[self.voice(voice)[0]]
 
     # --- sentez ---------------------------------------------------------------------------------------------------
     def audio(self, voice: str, text: str) -> bytes:
         """Metnin MP3'ü (önbellekten ya da yeni sentez)."""
-        kind, name, _ = VOICES[voice]
+        kind, name, _ = self.voice(voice)
         key = hashlib.sha1(f"{voice}\n{text}".encode()).hexdigest()
         f = self.cache / voice / key[:2] / f"{key}.mp3"
         if f.exists():
             os.utime(f)
             return f.read_bytes()
         if kind == "gemini":
-            pcm, rate = self._gemini(name, text)
+            mp3 = _to_mp3(*self._gemini(name, text))
+        elif kind == "piper":
+            mp3 = _to_mp3(*self._piper(name, text))
+        elif kind == "google":
+            mp3 = self._google(name, text)
         else:
-            pcm, rate = self._piper(name, text)
-        mp3 = _to_mp3(pcm, rate)
+            mp3 = self._azure(name, text)
         f.parent.mkdir(parents=True, exist_ok=True)
         tmp = f.with_suffix(".tmp")
         tmp.write_bytes(mp3)
@@ -142,6 +199,36 @@ class Speech:
             self._gemini_off_until = time.time() + 3600
             raise QuotaError("Gemini ses kotası doldu")
         raise RuntimeError(f"Gemini sesi alınamadı ({last})")
+
+    def _google(self, name: str, text: str) -> bytes:
+        from curl_cffi import requests
+
+        body = {"input": {"text": text}, "voice": {"languageCode": "tr-TR", "name": name},
+                "audioConfig": {"audioEncoding": "MP3"}}
+        r = requests.post("https://texttospeech.googleapis.com/v1/text:synthesize", params={"key": self.google_key()},
+                          json=body, timeout=90)
+        if r.status_code == 429:
+            raise QuotaError("Google ses kotası doldu")
+        if r.status_code != 200:
+            raise RuntimeError(f"Google sesi alınamadı (HTTP {r.status_code})")
+        return base64.b64decode(r.json()["audioContent"])
+
+    def _azure(self, name: str, text: str) -> bytes:
+        from curl_cffi import requests
+        from xml.sax.saxutils import escape
+
+        key, region = self.azure_key()
+        ssml = (f"<speak version='1.0' xml:lang='tr-TR'><voice name='{name}'>"
+                + escape(text).replace("\n\n", "<break time='500ms'/>") + "</voice></speak>")
+        r = requests.post(f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1", data=ssml.encode(),
+                          headers={"Ocp-Apim-Subscription-Key": key, "Content-Type": "application/ssml+xml",
+                                   "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3",
+                                   "User-Agent": "kitaplik"}, timeout=90)
+        if r.status_code == 429:
+            raise QuotaError("Microsoft ses kotası doldu")
+        if r.status_code != 200:
+            raise RuntimeError(f"Microsoft sesi alınamadı (HTTP {r.status_code})")
+        return r.content
 
     def _prune(self):
         if time.time() - self._last_prune < 300:
