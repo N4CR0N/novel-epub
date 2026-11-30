@@ -1,0 +1,32 @@
+{# Yorum bölümü (kitap sayfası: comment_chapter 0, okuyucu: bölüm numarası) #}
+<section class="comments" id="yorumlar" aria-labelledby="yorum-baslik">
+  <div class="block-head">
+    <h2 id="yorum-baslik">{{ 'Bölüm yorumları' if comment_chapter else 'Yorumlar' }} <span class="count">{{ comment_total }}</span></h2>
+    {% if comment_total > 1 %}
+    <nav class="seg-links" aria-label="Yorum sırası">
+      <a href="?#yorumlar"{% if comment_order == 'new' %} aria-current="true"{% endif %}>En yeni</a>
+      <a href="?yorum=begeni#yorumlar"{% if comment_order == 'top' %} aria-current="true"{% endif %}>En beğenilen</a>
+    </nav>
+    {% endif %}
+  </div>
+  <form method="post" action="{{ url_for('add_comment', slug=b.slug) }}" class="comment-form">
+    <input type="hidden" name="bolum" value="{{ comment_chapter }}">
+    {% with who=user, big=False %}{% include "_avatar.html" %}{% endwith %}
+    <div>
+      <textarea name="metin" rows="3" maxlength="2000" required aria-label="Yorumun"
+        placeholder="{{ 'Bu bölüm hakkında ne düşünüyorsun?' if comment_chapter else 'Kitap hakkında ne düşünüyorsun?' }}">{{ comment_draft }}</textarea>
+      {% if comment_error %}<p class="error" role="alert">{{ comment_error }}</p>{% endif %}
+      <div class="form-row">
+        <label class="check"><input type="checkbox" name="spoiler" value="1"> Spoiler içeriyor</label>
+        <button type="submit" class="button small-button">Gönder</button>
+      </div>
+    </div>
+  </form>
+  {% if comments %}
+  <ol class="comment-list">
+    {% for c in comments %}{% with reply=False %}{% include "_comment.html" %}{% endwith %}{% endfor %}
+  </ol>
+  {% else %}
+  <p class="empty">Henüz yorum yok. İlk yorumu sen yaz.</p>
+  {% endif %}
+</section>

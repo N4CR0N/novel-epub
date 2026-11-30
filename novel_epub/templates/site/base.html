@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive">
-<meta name="referrer" content="no-referrer">
+<meta name="referrer" content="same-origin">
 <meta name="theme-color" content="#0f1918">
 <title>{% block title %}Kitaplık{% endblock %}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -21,7 +21,7 @@
     <nav class="top-nav" aria-label="Ana menü">
       <a href="{{ url_for('home') }}"{% if nav == 'home' %} aria-current="page"{% endif %}>Ana sayfa</a>
       <a href="{{ url_for('browse') }}"{% if nav == 'browse' %} aria-current="page"{% endif %}>Kitaplar</a>
-      <a href="{{ url_for('my_list') }}"{% if nav == 'list' %} aria-current="page"{% endif %}>Listem</a>
+      <a href="{{ url_for('my_profile') }}"{% if nav == 'profile' %} aria-current="page"{% endif %}>Profilim</a>
     </nav>
     <form class="top-search" action="{{ url_for('browse') }}" role="search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
@@ -31,7 +31,7 @@
       <button class="icon-button" type="button" data-theme-toggle aria-label="Açık ya da koyu tema" title="Tema">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
       </button>
-      {% if user %}<span class="avatar" title="{{ user }}" aria-hidden="true">{{ user[:1]|upper }}</span>{% endif %}
+      {% if user %}<a class="avatar-link" href="{{ url_for('my_profile') }}" title="Profilim: {{ user }}">{% with who=user, big=False %}{% include "_avatar.html" %}{% endwith %}</a>{% endif %}
       <form method="post" action="{{ url_for('logout') }}"><button type="submit" class="link-button">Çıkış</button></form>
     </div>
   </div>

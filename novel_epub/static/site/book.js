@@ -8,7 +8,7 @@
     }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
       if (!d) return;
       t.setAttribute("aria-pressed", String(d.listed));
-      t.textContent = d.listed ? "Listemde" : "Listeme ekle";
+      t.textContent = d.listed ? "Okuyacaklarımda" : "Okuyacaklarıma ekle";
     });
   });
 })();

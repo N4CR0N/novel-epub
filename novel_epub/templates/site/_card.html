@@ -7,6 +7,7 @@
       {% if b.day %}<span class="fresh">+{{ b.day|num }}</span>{% endif %}
     </span>
     <span class="book-title">{{ b.title }}</span>
+    {% if b.votes %}<span class="card-rating"><span class="star" aria-hidden="true">★</span> {{ b.rating }} <span class="muted">({{ b.votes }})</span></span>{% endif %}
     <span class="book-state state-{{ b.status }}">{{ STATUS_NAMES[b.status] }}{% if b.status == 'suruyor' %}, {{ ago(b.last) }}{% endif %}</span>
     <span class="bar thin"><span style="width: {{ b.pct }}%"></span></span>
     <span class="muted small">{{ b.done|num }} / {{ b.total|num }} bölüm{% if at %}<span class="here-mark">Kaldığın bölüm: {{ at }}</span>{% endif %}</span>

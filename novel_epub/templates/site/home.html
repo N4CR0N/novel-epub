@@ -1,6 +1,31 @@
 {% extends "base.html" %}
 {% block main %}
-{% if hero %}
+{% if cont %}
+{% set c = cont[0] %}
+<section class="hero resume" aria-labelledby="hero-title">
+  <img class="hero-bg" src="{{ url_for('cover', slug=c.slug) }}" alt="">
+  <div class="hero-in">
+    <a class="cover hero-cover" href="{{ url_for('book', slug=c.slug) }}">
+      <img src="{{ url_for('cover', slug=c.slug) }}" alt="" width="200" height="300">
+    </a>
+    <div class="hero-text">
+      <p class="hero-tag">Kaldığın yerden devam et</p>
+      <h1 id="hero-title"><a href="{{ url_for('book', slug=c.slug) }}">{{ c.title }}</a></h1>
+      <p class="hero-chapter">{% if c.next %}Sıradaki: {% endif %}Bölüm {{ c.next or c.at }}{% if c.ch_title %}: {{ c.ch_title|short }}{% endif %}</p>
+      <div class="hero-progress">
+        <div class="bar" role="progressbar" aria-label="Bölümde ilerlemen" aria-valuenow="{{ (c.pos * 100)|round|int }}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{ (c.pos * 100)|round|int }}%"></span></div>
+        <p class="small">{% if c.next %}{{ c.at }}. bölümü bitirdin{% elif c.pos > 0.02 %}Bu bölümün %{{ (c.pos * 100)|round|int }} kısmını okudun{% else %}Bu bölümü açtın{% endif %}, {{ ago(c.t) }}.
+          Kitapta {{ c.at|num }} / {{ c.done|num }} çevrilmiş bölüm.</p>
+      </div>
+      <div class="actions">
+        {% if c.next %}<a class="button" href="{{ url_for('read', slug=c.slug, index=c.next) }}">Sonraki bölüme geç</a>
+        {% else %}<a class="button" href="{{ url_for('read', slug=c.slug, index=c.at) }}">Kaldığın yerden devam et</a>{% endif %}
+        <a class="button ghost" href="{{ url_for('book', slug=c.slug) }}">Bölümler</a>
+      </div>
+    </div>
+  </div>
+</section>
+{% elif hero %}
 <section class="hero" aria-labelledby="hero-title">
   <img class="hero-bg" src="{{ url_for('cover', slug=hero.slug) }}" alt="">
   <div class="hero-in">
@@ -38,15 +63,16 @@
   <li><strong>{{ waiting|length }}</strong><span>kitap sırada</span></li>
 </ul>
 
-{% if cont %}
+{% if cont|length > 1 %}
 <section class="block">
-  <div class="block-head"><h2>Kaldığın yerden</h2><a class="small" href="{{ url_for('my_list') }}">Listem</a></div>
+  <div class="block-head"><h2>Okumaya devam et</h2><a class="small" href="{{ url_for('my_profile') }}">Okuduklarım</a></div>
   <ul class="continue">
-    {% for b in cont %}
+    {% for b in cont[1:] %}
     <li>
-      <a class="continue-card" href="{{ url_for('read', slug=b.slug, index=b.at) }}">
+      <a class="continue-card" href="{{ url_for('read', slug=b.slug, index=b.next or b.at) }}">
         <img src="{{ url_for('cover', slug=b.slug) }}" alt="" loading="lazy" width="54" height="81">
-        <span><strong>{{ b.title }}</strong><span class="muted small">Devam: Bölüm {{ b.at }} / {{ b.total|num }}</span>
+        <span><strong>{{ b.title }}</strong><span class="muted small">{% if b.next %}Sıradaki: Bölüm {{ b.next }}{% else %}Devam: Bölüm {{ b.at }}{% if b.pos > 0.02 %}, %{{ (b.pos * 100)|round|int }}{% endif %}{% endif %}</span>
+          <span class="muted small ch-name">{{ b.ch_title|short }}</span>
           <span class="bar thin"><span style="width: {{ ((b.at / b.total * 100) if b.total else 0)|round|int }}%"></span></span></span>
       </a>
     </li>
@@ -89,6 +115,24 @@
         </a></li>
         {% endfor %}
       </ol>
+    </section>
+    {% endif %}
+    {% if comments %}
+    <section class="panel">
+      <h2>Son yorumlar</h2>
+      <ul class="mini-comments">
+        {% for c in comments %}
+        <li>
+          {% with who=c.user, big=False %}{% include "_avatar.html" %}{% endwith %}
+          <div>
+            <p class="small"><a href="{{ url_for('profile', name=c.user) }}"><strong>{{ c.user }}</strong></a>
+              <span class="muted">·</span>
+              <a href="{{ url_for('read', slug=c.slug, index=c.chapter) if c.chapter else url_for('book', slug=c.slug) }}#yorum-{{ c.id }}">{{ titles.get(c.slug, '') }}{% if c.chapter %}, Bölüm {{ c.chapter }}{% endif %}</a></p>
+            <p class="mini-text">{% if c.spoiler %}<em class="muted">Spoiler içeriyor</em>{% else %}{{ c.body|truncate(110) }}{% endif %}</p>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
     </section>
     {% endif %}
     <section class="panel">
