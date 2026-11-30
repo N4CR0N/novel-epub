@@ -28,15 +28,15 @@
 </nav>
 {% endmacro %}
 {% block main %}
-{{ chapter_nav('top') }}
 <article class="manga-pages" data-manga="{{ slug }}" data-index="{{ ch.index }}" data-save="{{ url_for('manga_progress') }}"
+         data-pages="{{ url_for('manga_page_links', slug=slug, index=ch.index) }}"
          {% if prev_i %}data-prev="{{ url_for('manga_read', slug=slug, index=prev_i) }}"{% endif %}
          {% if next_i %}data-next="{{ url_for('manga_read', slug=slug, index=next_i) }}"{% endif %}>
   {% if ready_made %}<p class="manga-note small muted">Bu bölüm hazır bir Türkçe hayran çevirisi.</p>{% endif %}
   {% if missing %}<p class="empty">Sayfa görsellerine şu an ulaşılamıyor; biraz sonra yenile.</p>{% endif %}
   {% for p in pages %}
   <figure class="mpage">
-    {% if p.url %}<img class="page-img" src="{{ p.url }}" alt="Sayfa {{ loop.index }}" loading="{{ 'eager' if loop.index < 3 else 'lazy' }}" referrerpolicy="no-referrer">{% endif %}
+    {% if p.url %}<img class="page-img" data-file="{{ p.file }}" src="{{ p.url }}" alt="Sayfa {{ loop.index }}" loading="{{ 'eager' if loop.index < 3 else 'lazy' }}" referrerpolicy="no-referrer">{% endif %}
     {% for it in p['items'] %}
     <div class="it" data-it>
       {% if it.patch and it.patch_file %}<img class="patch" alt="" loading="lazy" src="{{ url_for('manga_patch', slug=slug, index=ch.index, name=it.patch_file) }}"
