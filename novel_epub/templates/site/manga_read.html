@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Bölüm {{ ch.number }} | {{ m.title }}{% endblock %}
 {% block body_class %}reading manga-reading{% endblock %}
+{% block head %}<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shantell+Sans:ital,wght@0,500;0,700;0,800;1,500;1,700&family=Bangers&family=Caveat:wght@700&display=swap">{% endblock %}
 {% block header %}
 <header class="top read-bar" data-bar>
   <div class="top-in">
@@ -11,30 +12,68 @@
       <span class="crumb-ch">Bölüm {{ ch.number }}</span>
     </nav>
     <div class="top-tools">
-      <button type="button" class="settings-toggle" data-overlay-toggle aria-pressed="false" title="Türkçe çeviriyi gizle / göster">Orijinal</button>
+      {% if not ready_made %}<button type="button" class="settings-toggle" data-overlay-toggle aria-pressed="false" title="Türkçeyi gizle, özgün sayfayı göster">Orijinal</button>{% endif %}
     </div>
   </div>
 </header>
 {% endblock %}
+{% macro chapter_nav(where) %}
+<nav class="chapter-nav {{ where }}" aria-label="Bölümler arası geçiş">
+  {% if prev_i %}<a class="button ghost" href="{{ url_for('manga_read', slug=slug, index=prev_i) }}" rel="prev"><span aria-hidden="true">‹</span> Önceki</a>
+  {% else %}<span class="button ghost disabled" aria-disabled="true"><span aria-hidden="true">‹</span> Önceki</span>{% endif %}
+  <button type="button" class="button ghost ch-picker" data-open-chapters aria-haspopup="dialog">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg> Bölüm {{ ch.number }}</button>
+  {% if next_i %}<a class="button" href="{{ url_for('manga_read', slug=slug, index=next_i) }}" rel="next">Sonraki <span aria-hidden="true">›</span></a>
+  {% else %}<span class="button ghost disabled" aria-disabled="true" title="Sonraki bölüm henüz çevrilmedi">Sonraki <span aria-hidden="true">›</span></span>{% endif %}
+</nav>
+{% endmacro %}
 {% block main %}
+{{ chapter_nav('top') }}
 <article class="manga-pages" data-manga="{{ slug }}" data-index="{{ ch.index }}" data-save="{{ url_for('manga_progress') }}"
          {% if prev_i %}data-prev="{{ url_for('manga_read', slug=slug, index=prev_i) }}"{% endif %}
          {% if next_i %}data-next="{{ url_for('manga_read', slug=slug, index=next_i) }}"{% endif %}>
+  {% if ready_made %}<p class="manga-note small muted">Bu bölüm hazır bir Türkçe hayran çevirisi; kalite denetiminden geçti.</p>{% endif %}
   {% if missing %}<p class="empty">Sayfa görsellerine şu an ulaşılamıyor; biraz sonra yenile.</p>{% endif %}
   {% for p in pages %}
   <figure class="mpage">
-    {% if p.url %}<img src="{{ p.url }}" alt="Sayfa {{ loop.index }}" loading="{{ 'eager' if loop.index < 3 else 'lazy' }}" referrerpolicy="no-referrer">{% endif %}
-    {% for b in p.bubbles %}
-    <div class="bubble k-{{ b.kind }}" style="top: {{ b.box[0] / 10 }}%; left: {{ b.box[1] / 10 }}%; height: {{ (b.box[2] - b.box[0]) / 10 }}%; width: {{ (b.box[3] - b.box[1]) / 10 }}%"
-         title="{{ b.text }}"><span>{{ b.tr }}</span></div>
+    {% if p.url %}<img class="page-img" src="{{ p.url }}" alt="Sayfa {{ loop.index }}" loading="{{ 'eager' if loop.index < 3 else 'lazy' }}" referrerpolicy="no-referrer">{% endif %}
+    {% for it in p['items'] %}
+    <div class="it" data-it>
+      {% if it.patch and it.patch_file %}<img class="patch" alt="" loading="lazy" src="{{ url_for('manga_patch', slug=slug, index=ch.index, name=it.patch_file) }}"
+           style="top: {{ it.patch[0] }}%; left: {{ it.patch[1] }}%; height: {{ it.patch[2] }}%; width: {{ it.patch[3] }}%">{% endif %}
+      {% if it.tr %}<div class="tx k-{{ it.kind }}{% if it.italic %} i{% endif %}{% if it.bold %} b{% endif %}{% if it.caps %} caps{% endif %}{% if not it.patch_file %} bare{% endif %}"
+           lang="tr" title="{{ it.text }}" data-fs="{{ it.fs or 0 }}"
+           style="top: {{ it.area[0] }}%; left: {{ it.area[1] }}%; height: {{ it.area[2] }}%; width: {{ it.area[3] }}%;{% if it.color %} --c: {{ it.color }};{% endif %}{% if it.stroke %} --s: {{ it.stroke }};{% endif %}{% if it.angle %} --a: {{ it.angle }}deg;{% endif %}"><span>{{ it.tr }}</span></div>{% endif %}
+    </div>
     {% endfor %}
   </figure>
   {% endfor %}
 </article>
-<nav class="chapter-nav end" aria-label="Bölümler arası geçiş">
-  {% if prev_i %}<a class="button ghost" href="{{ url_for('manga_read', slug=slug, index=prev_i) }}" rel="prev">‹ Önceki</a>{% else %}<span></span>{% endif %}
-  <a class="button ghost" href="{{ url_for('manga_book', slug=slug) }}#bolumler">Bölümler</a>
-  {% if next_i %}<a class="button" href="{{ url_for('manga_read', slug=slug, index=next_i) }}" rel="next">Sonraki ›</a>{% else %}<span class="muted small">Sonraki bölüm henüz çevrilmedi</span>{% endif %}
+{{ chapter_nav('end') }}
+{% if not next_i %}<p class="end-note muted small">Sonraki bölüm henüz çevrilmedi; çevrilince burada görünür.</p>{% endif %}
+
+<nav class="read-dock" data-bar aria-label="Bölümler arası geçiş (kısayol)">
+  {% if prev_i %}<a href="{{ url_for('manga_read', slug=slug, index=prev_i) }}" rel="prev" aria-label="Önceki bölüm"><span aria-hidden="true">‹</span><span class="dock-label">Önceki</span></a>
+  {% else %}<span class="disabled" aria-hidden="true">‹</span>{% endif %}
+  <button type="button" data-open-chapters aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Bölüm {{ ch.number }}</button>
+  {% if next_i %}<a class="next" href="{{ url_for('manga_read', slug=slug, index=next_i) }}" rel="next" aria-label="Sonraki bölüm"><span class="dock-label">Sonraki</span><span aria-hidden="true">›</span></a>
+  {% else %}<span class="disabled" aria-hidden="true">›</span>{% endif %}
 </nav>
+
+<dialog class="ch-dialog" aria-labelledby="ch-dialog-title" data-list-url="{{ url_for('manga_chapter_list', slug=slug) }}"
+        data-read-base="{{ url_for('manga_book', slug=slug) }}" data-current="{{ ch.index }}">
+  <div class="ch-dialog-head">
+    <h2 id="ch-dialog-title">{{ m.title }}</h2>
+    <button type="button" class="icon-button" data-close aria-label="Kapat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="ch-dialog-tools">
+    <input type="search" class="chapter-search" placeholder="Bölüm ara: numara ya da başlık" aria-label="Bölüm ara">
+    <button type="button" class="icon-button sort-toggle" data-sort aria-pressed="false" aria-label="Sıralamayı ters çevir" title="Sıralama">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3"/></svg>
+    </button>
+  </div>
+  <div class="chapter-box in-dialog" data-own-scroll><ol class="chapter-list"><li class="muted loading">Bölümler yükleniyor…</li></ol></div>
+</dialog>
 <script src="{{ asset('manga.js') }}"></script>
+<script src="{{ asset('chapters.js') }}"></script>
 {% endblock %}

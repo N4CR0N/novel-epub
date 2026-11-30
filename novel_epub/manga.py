@@ -235,7 +235,9 @@ PROMPT = """Sen deneyimli bir manga çevirmeni ve dizgicisisin. Sana bir mangada
 Her sayfada okunması gereken bütün yazıları bul: konuşma ve düşünce balonları, anlatım kutuları, bağırışlar, çizim
 üstündeki yazılar (tabela, not, ekran), el yazıları ve sahne için anlamlı ses efektleri.
 Çeviri grubunun yazıları (künye, "translated by", Discord/Patreon/PayPal/bağış çağrısı, işe alım, site reklamı, filigran)
-"kredi" türüyle işaretlenir ve çevrilmez ("tr" boş). Sayfanın tamamı böyleyse sayfaya "skip": true yaz.
+"kredi" türüyle işaretlenir ve çevrilmez ("tr" boş; okuyucuda silinir). Sayfada hikâye çizimi ya da kapak yoksa,
+yalnız künye/bağış/reklamsa sayfaya "skip": true yaz; kapak ya da çizimle aynı sayfadaysa "skip" yazma, yalnız o yazıları
+"kredi" yap (bölüm başlığı gibi hikâyeye ait yazıları çevir).
 Her yazı için:
 - "box": yazının sıkı sınırları (balonun tamamı değil, yalnız harflerin kapladığı alan), [ymin, xmin, ymax, xmax],
   0–1000 ölçeğinde tam sayılar
