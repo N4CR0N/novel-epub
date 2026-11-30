@@ -1,13 +1,17 @@
 """Manga: MangaDex'ten bilgi ve bölüm listesi, sayfa görsellerinin yapay zekâyla (görsel okuyan model) çevirisi.
 
-Görseller sunucuda saklanmaz (disk): okuyucu sayfaları MangaDex'in görsel sunucusundan açar; burada yalnız her sayfadaki
-konuşma balonlarının yeri (0–1000 ölçeğinde kutu) ve Türkçesi tutulur. Okuyucu Türkçeyi balonun üstüne yazar.
+Görseller sunucuda saklanmaz (disk): okuyucu sayfaları MangaDex'in görsel sunucusundan açar. Burada her yazının yeri,
+Türkçesi, biçimi (renk, kontur, eğik/kalın, açı, boy) ve özgün yazıyı silen küçük yamalar (`manga_clean`) tutulur;
+okuyucu yamayı görselin üstüne koyup Türkçeyi aynı biçimde yazar. Hazır Türkçe bölüm varsa (MangaDex `tr`) model
+örnek sayfalarla kalite denetimi yapar; geçerse o kullanılır. Çeviri grubu künye/bağış sayfaları gizlenir.
 
 Klasör (kitaplık klasörünün yanında `kutuphane-manga/`):
   <slug>/manga.json     bilgi + bölümler [{index, number, title, id, pages}]
   <slug>/kapak.jpg      kapak
   <slug>/sozluk.json    adlar/terimler (İngilizce → Türkçe), çeviri boyunca büyür
-  <slug>/ceviri/00012.json  {index, number, chapter_id, pages: [{file, bubbles: [{box, text, tr, kind}]}], model, t}
+  <slug>/ceviri/00012.json  {index, number, chapter_id, v: 2, source?: "tr", pages: [{file, skip, items: [{box, text, tr,
+                         kind, color, stroke, italic, bold, caps, angle, area, fs, patch, patch_file}]}], model, t}
+  <slug>/yama/00012/005-03.webp  5. sayfanın 3. yaması (özgün yazısı silinmiş parça)
 
 CLI: python -m novel_epub.manga populer | ekle <mangadex linki> | cevir <slug> [--ilk N --son M --en-cok K] | guncelle
 """
@@ -22,6 +26,8 @@ import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+KINDS = ("balon", "dusunce", "anlatim", "bagirma", "efekt", "yazi", "el", "kredi")
 
 API = "https://api.mangadex.org"
 UA = "Kitaplik/1.0 (kisisel okuma; github.com/N4CR0N/novel-epub)"
@@ -100,12 +106,12 @@ def fetch_info(mid: str) -> dict:
             "content_rating": a.get("contentRating") or ""}
 
 
-def fetch_chapters(mid: str) -> list[dict]:
-    """İngilizce bölümler, numara sırasıyla; aynı numaranın birden çok çevirisinden en çok sayfalısı."""
+def _feed(mid: str, lang: str) -> dict[str, dict]:
+    """Bir dildeki bölümler: numara → en çok sayfalı çeviri."""
     best: dict[str, dict] = {}
     offset = 0
     while True:
-        d = _get(f"{API}/manga/{mid}/feed", [("translatedLanguage[]", "en"), ("limit", "500"), ("offset", str(offset)),
+        d = _get(f"{API}/manga/{mid}/feed", [("translatedLanguage[]", lang), ("limit", "500"), ("offset", str(offset)),
                                              ("order[chapter]", "asc"), ("includeExternalUrl", "0")]
                  + [("contentRating[]", r) for r in RATINGS + ("erotica",)])
         for c in d.get("data") or []:
@@ -114,10 +120,16 @@ def fetch_chapters(mid: str) -> list[dict]:
                 continue
             num = a.get("chapter") or "0"
             if num not in best or a["pages"] > best[num]["pages"]:
-                best[num] = {"number": num, "title": a.get("title") or "", "id": c["id"], "pages": a["pages"]}
+                best[num] = {"title": a.get("title") or "", "id": c["id"], "pages": a["pages"]}
         offset += 500
         if offset >= d.get("total", 0):
             break
+    return best
+
+
+def fetch_chapters(mid: str) -> list[dict]:
+    """Bölümler numara sırasıyla: İngilizcesi (çeviri kaynağı) ve varsa hazır Türkçesi (`tr_id`)."""
+    en, tr = _feed(mid, "en"), _feed(mid, "tr")
 
     def key(num: str) -> float:
         try:
@@ -125,7 +137,13 @@ def fetch_chapters(mid: str) -> list[dict]:
         except ValueError:
             return 1e9
 
-    out = sorted(best.values(), key=lambda c: key(c["number"]))
+    out = []
+    for num in sorted(set(en) | set(tr), key=key):
+        e, t = en.get(num), tr.get(num)
+        c = {"number": num, "title": (e or t)["title"], "id": e["id"] if e else "", "pages": (e or t)["pages"]}
+        if t:
+            c.update(tr_id=t["id"], tr_pages=t["pages"])
+        out.append(c)
     for i, c in enumerate(out, 1):
         c["index"] = i
     return out
@@ -213,20 +231,42 @@ def add(store: MangaStore, link: str) -> str:
 
 
 # --- çeviri -------------------------------------------------------------------------------------------------------
-PROMPT = """Sen deneyimli bir manga çevirmenisin. Sana bir mangadan sırayla {n} sayfa veriliyor (sayfa 1–{n}).
-Her sayfada okunması gereken bütün yazıları bul: konuşma balonları, düşünce balonları, anlatım kutuları, tabela ve
-not gibi önemli yazılar. Çok küçük ses efektlerini (ör. "BAM", "*shff*") yalnız sahne için önemliyse al.
+PROMPT = """Sen deneyimli bir manga çevirmeni ve dizgicisisin. Sana bir mangadan sırayla {n} sayfa veriliyor (sayfa 1–{n}).
+Her sayfada okunması gereken bütün yazıları bul: konuşma ve düşünce balonları, anlatım kutuları, bağırışlar, çizim
+üstündeki yazılar (tabela, not, ekran), el yazıları ve sahne için anlamlı ses efektleri.
+Çeviri grubunun yazıları (künye, "translated by", Discord/Patreon/PayPal/bağış çağrısı, işe alım, site reklamı, filigran)
+"kredi" türüyle işaretlenir ve çevrilmez ("tr" boş). Sayfanın tamamı böyleyse sayfaya "skip": true yaz.
 Her yazı için:
-- "box": yazının (balonun iç alanının) sayfadaki yeri, [ymin, xmin, ymax, xmax], 0–1000 ölçeğinde tam sayılar
-- "text": görseldeki özgün (İngilizce) metin
-- "tr": Türkçe çevirisi: doğal, gündelik konuşma dili; kısa ve balona sığacak uzunlukta; karakterin konuşma tarzını koru
-- "kind": "balon", "anlatim", "yazi" ya da "efekt"
+- "box": yazının sıkı sınırları (balonun tamamı değil, yalnız harflerin kapladığı alan), [ymin, xmin, ymax, xmax],
+  0–1000 ölçeğinde tam sayılar
+- "text": görseldeki özgün metin
+- "tr": Türkçesi: doğal, gündelik konuşma dili; özgün metinden belirgin uzun olmasın; karakterin konuşma tarzını koru;
+  ses efektlerini Türkçe yansıma sözcüklerle ver (ör. "GÜM", "ŞAK", "hıh")
+- "kind": "balon" (konuşma), "dusunce", "anlatim" (kutu), "bagirma" (sivri/patlamalı balon), "efekt" (ses efekti),
+  "yazi" (çizim üstündeki yazı), "el" (el yazısı), "kredi"
+- "color": harflerin rengi ("#rrggbb"), "stroke": harflerin çevresinde kontur varsa onun rengi, yoksa ""
+- "italic", "bold", "caps" (özgün yazı tamamen büyük harfse true): true/false
+- "angle": yazının eğim açısı (derece; düzse 0, saat yönü artı)
+- "lines": özgün yazının satır sayısı
 Okuma sırasını koru (Japon mangasında sağdan sola, yukarıdan aşağı; webtoon/manhwada yukarıdan aşağı).
 Adları ve terimleri aşağıdaki sözlükle tutarlı çevir; yeni karakter, yer ya da teknik adı geçerse "terms" alanına ekle.
 Sözlük: {glossary}
 Bir önceki sayfaların son satırları (bağlam): {context}
-Yalnız JSON döndür: {{"pages": [{{"page": 1, "items": [{{"box": [0,0,0,0], "text": "...", "tr": "...", "kind": "balon"}}]}}],
+Yalnız JSON döndür: {{"pages": [{{"page": 1, "skip": false, "items": [{{"box": [0,0,0,0], "text": "...", "tr": "...",
+"kind": "balon", "color": "#000000", "stroke": "", "italic": false, "bold": false, "caps": true, "angle": 0, "lines": 2}}]}}],
 "terms": [{{"src": "...", "tr": "..."}}]}}"""
+
+QC_PROMPT = """Aşağıdaki {n} sayfa, bir mangaya yapılmış hazır bir Türkçe hayran çevirisinden örnek sayfalar (sayfa 1–{n}).
+Değerlendir:
+- "turkish": balonlardaki yazılar Türkçe mi (true/false)
+- "score": 1–5 arası çeviri kalitesi (yazım ve dilbilgisi, anlaşılırlık, doğallık, eksik/İngilizce kalmış balon,
+  okunaklı dizgi). 3 = kabul edilebilir.
+- "credit_pages": bu örnek sayfalardan yalnız çeviri grubunun künye/reklam/bağış/Discord/işe alım sayfası olanların
+  numaraları (hikâye sayfası değil)
+- "note": tek cümlelik gerekçe
+Yalnız JSON döndür: {{"turkish": true, "score": 4, "credit_pages": [], "note": "..."}}"""
+
+STYLE_KEYS = ("color", "stroke", "italic", "bold", "caps", "angle", "lines")
 
 
 def _clean_box(box) -> list[int] | None:
@@ -239,30 +279,26 @@ def _clean_box(box) -> list[int] | None:
     return [y0, x0, y1, x1]
 
 
-def translate_pages(images: list[tuple[bytes, str]], glossary: dict, context: list[str], models: list[str],
-                    complete=None, log=print) -> tuple[list[list[dict]], dict]:
-    """images: [(bayt, mime)] → (sayfa başına öğeler, yeni terimler). Kota/bağlantı hatasında sıradaki model denenir."""
+def _mime(blob: bytes) -> str:
+    return "image/png" if blob[:4] == b"\\x89PNG" else "image/webp" if blob[:4] == b"RIFF" else "image/jpeg"
+
+
+def _ask(parts: list[dict], models: list[str], complete=None, log=print, max_tokens: int = 12000) -> tuple[dict, str]:
+    """Görselli isteği modeller sırasıyla dener: kota/erişim hatasında sıradakine geçer, yoğunlukta bekleyip yineler."""
     from . import llm, providers
 
-    parts = [{"type": "text", "text": PROMPT.format(n=len(images), glossary=json.dumps(glossary, ensure_ascii=False)[:4000],
-                                                    context=json.dumps(context[-6:], ensure_ascii=False))}]
-    for k, (blob, mime) in enumerate(images, 1):
-        parts.append({"type": "text", "text": f"Sayfa {k}:"})
-        parts.append({"type": "image", "mime": mime, "data": base64.b64encode(blob).decode("ascii")})
     last = None
     for model in models:
         pid, _ = llm.split(model)
         key = os.environ.get(providers.ENV_KEYS.get(pid, ""), "") or None
-        data = None
         for attempt in range(4):
             try:
                 r = (complete or llm.completion)(model, [{"role": "user", "content": parts}], api_key=key,
-                                                 temperature=0.4, max_tokens=8192,
+                                                 temperature=0.4, max_tokens=max_tokens,
                                                  response_format={"type": "json_object"},
                                                  reasoning_effort="low" if pid == "gemini" else None)
                 raw = re.sub(r"^```(?:json)?|```$", "", (r.choices[0].message.content or "").strip()).strip()
-                data = json.loads(raw)
-                break
+                return json.loads(raw), model
             except Exception as e:
                 last = e
                 code = getattr(e, "status_code", 0) or 0
@@ -271,57 +307,178 @@ def translate_pages(images: list[tuple[bytes, str]], glossary: dict, context: li
                 quota = code == 429 and ("quota" in text.lower() or "exhausted" in text.lower())
                 if quota or code in (400, 401, 403, 404):
                     break  # bu model olmaz: sıradakine geç
-                time.sleep(15 * (attempt + 1))  # yoğunluk (503) / geçici hata: biraz bekleyip yeniden
-        if data is None:
+                time.sleep(15 * (attempt + 1))  # yoğunluk (503) / geçici hata / bozuk JSON: biraz bekleyip yeniden
+    raise RuntimeError(f"Hiçbir model yanıt veremedi: {last}")
+
+
+def _image_parts(prompt: str, images: list[tuple[bytes, str]]) -> list[dict]:
+    parts = [{"type": "text", "text": prompt}]
+    for k, (blob, mime) in enumerate(images, 1):
+        parts.append({"type": "text", "text": f"Sayfa {k}:"})
+        parts.append({"type": "image", "mime": mime, "data": base64.b64encode(blob).decode("ascii")})
+    return parts
+
+
+def translate_pages(images: list[tuple[bytes, str]], glossary: dict, context: list[str], models: list[str],
+                    complete=None, log=print) -> tuple[list[dict], dict]:
+    """images: [(bayt, mime)] → ([{skip, items}] sayfa başına, {model, terms})."""
+    prompt = PROMPT.format(n=len(images), glossary=json.dumps(glossary, ensure_ascii=False)[:4000],
+                           context=json.dumps(context[-6:], ensure_ascii=False))
+    data, model = _ask(_image_parts(prompt, images), models, complete, log)
+    pages: list[dict] = [{"skip": False, "items": []} for _ in images]
+    for page in data.get("pages") or []:
+        try:
+            i = int(page.get("page")) - 1
+        except (TypeError, ValueError):
             continue
-        pages: list[list[dict]] = [[] for _ in images]
-        for page in data.get("pages") or []:
+        if not 0 <= i < len(images):
+            continue
+        pages[i]["skip"] = bool(page.get("skip"))
+        for it in page.get("items") or []:
+            box = _clean_box(it.get("box"))
+            kind = str(it.get("kind") or "balon")[:10]
+            tr = str(it.get("tr") or "").strip()
+            if kind not in KINDS:
+                kind = "balon"
+            if not box or (not tr and kind != "kredi"):
+                continue
+            o = {"box": box, "text": str(it.get("text") or "")[:400], "tr": "" if kind == "kredi" else tr[:500], "kind": kind}
+            for k in STYLE_KEYS:
+                if k in it:
+                    o[k] = it[k]
             try:
-                i = int(page.get("page")) - 1
+                o["angle"] = max(-60.0, min(60.0, float(o.get("angle") or 0)))
             except (TypeError, ValueError):
-                continue
-            if not 0 <= i < len(images):
-                continue
-            for it in page.get("items") or []:
-                box = _clean_box(it.get("box"))
-                tr = str(it.get("tr") or "").strip()
-                if box and tr:
-                    pages[i].append({"box": box, "text": str(it.get("text") or "")[:400], "tr": tr[:500],
-                                     "kind": str(it.get("kind") or "balon")[:10]})
-        terms = {str(t.get("src")): str(t.get("tr")) for t in data.get("terms") or []
-                 if isinstance(t, dict) and t.get("src") and t.get("tr")}
-        return pages, {"model": model, **{"terms": terms}}
-    raise RuntimeError(f"Hiçbir model çeviremedi: {last}")
+                o["angle"] = 0.0
+            pages[i]["items"].append(o)
+    terms = {str(t.get("src")): str(t.get("tr")) for t in data.get("terms") or []
+             if isinstance(t, dict) and t.get("src") and t.get("tr")}
+    return pages, {"model": model, "terms": terms}
+
+
+def _layout(page: dict, blob: bytes | None, patch_dir: Path, pno: int, log=print) -> dict:
+    """Sayfanın dizgi bilgileri: özgün yazıyı silen yamalar + Türkçenin alanı, boyu ve rengi (manga_clean)."""
+    items = page["items"]
+    if page.get("skip") or not items or blob is None:
+        return {"skip": page.get("skip", False), "items": [_bare(it) for it in items]}
+    try:
+        from .manga_clean import process_page
+    except ImportError:  # numpy/opencv yok (masaüstü): yalnız kutular
+        return {"skip": False, "items": [_bare(it) for it in items]}
+    try:
+        laid, patches, _ = process_page(blob, items)
+    except Exception as e:  # tek sayfa yüzünden bölüm durmasın
+        log(f"  sayfa {pno + 1}: dizgi hesaplanamadı ({type(e).__name__}: {e})")
+        return {"skip": False, "items": [_bare(it) for it in items]}
+    patch_dir.mkdir(parents=True, exist_ok=True)
+    for k, blob_p in enumerate(patches):
+        (patch_dir / f"{pno:03d}-{k:02d}.webp").write_bytes(blob_p)
+    for o in laid:
+        pi = o.pop("pi", -1)
+        if pi >= 0:
+            o["patch_file"] = f"{pno:03d}-{pi:02d}.webp"
+    return {"skip": False, "items": laid}
+
+
+def _bare(it: dict) -> dict:
+    y0, x0, y1, x1 = it["box"]
+    return {**it, "area": [y0 / 10, x0 / 10, (y1 - y0) / 10, (x1 - x0) / 10], "fs": 0}
 
 
 def translate_chapter(store: MangaStore, slug: str, chapter: dict, models: list[str], complete=None, fetch=None,
-                      log=print) -> dict:
+                      log=print, get=None) -> dict:
+    """Bölümü çevirir: model küçük (data-saver) görsellerle okur, dizgi tam boy görselden hesaplanır."""
+    get = get or (lambda u: _get(u, raw=True))
     links = (fetch or at_home)(chapter["id"])
     glossary = store.glossary(slug)
     prev = store.load(slug, chapter["index"] - 1) or {}
-    context = [b["tr"] for p in (prev.get("pages") or [])[-2:] for b in p.get("bubbles", [])]
+    context = [b["tr"] for p in (prev.get("pages") or [])[-2:] for b in p.get("items", p.get("bubbles", [])) if b.get("tr")]
+    patch_dir = store.root / slug / "yama" / f"{chapter['index']:05d}"
+    if patch_dir.exists():
+        import shutil
+
+        shutil.rmtree(patch_dir)
     out_pages: list[dict] = []
     model = ""
     for k in range(0, len(links["saver"]), PAGES_PER_REQUEST):
-        urls = links["saver"][k:k + PAGES_PER_REQUEST]
         images = []
-        for u in urls:
-            blob = _get(u, raw=True)
-            mime = "image/png" if blob[:4] == b"\x89PNG" else "image/webp" if blob[:4] == b"RIFF" else "image/jpeg"
-            images.append((blob, mime))
+        for u in links["saver"][k:k + PAGES_PER_REQUEST]:
+            blob = get(u)
+            images.append((blob, _mime(blob)))
         pages, extra = translate_pages(images, glossary, context, models, complete, log)
         model = extra["model"]
         new = {s: t for s, t in extra["terms"].items() if s not in glossary}
         if new:
             glossary.update(new)
             store.save_glossary(slug, glossary)
-        for j, items in enumerate(pages):
-            out_pages.append({"file": links["files"][k + j], "bubbles": items})
-            context.extend(b["tr"] for b in items)
-    data = {"index": chapter["index"], "number": chapter["number"], "chapter_id": chapter["id"],
+        for j, page in enumerate(pages):
+            pno = k + j
+            full = None
+            if page["items"] and not page["skip"]:
+                try:
+                    full = get(links["full"][pno]) if links.get("full") else images[j][0]
+                except Exception:
+                    full = images[j][0]
+            laid = _layout(page, full, patch_dir, pno, log)
+            out_pages.append({"file": links["files"][pno], **laid})
+            context.extend(it["tr"] for it in page["items"] if it.get("tr"))
+    data = {"index": chapter["index"], "number": chapter["number"], "chapter_id": chapter["id"], "v": 2,
             "title": chapter.get("title") or "", "pages": out_pages, "model": model, "t": int(time.time())}
     store.save(slug, data)
     return data
+
+
+def use_turkish(store: MangaStore, slug: str, chapter: dict, models: list[str], complete=None, fetch=None, log=print,
+                get=None, min_score: int = 3) -> dict | None:
+    """Hazır Türkçe bölümü kalite denetiminden geçirip kullanır (örnek sayfaları model değerlendirir).
+
+    Geçemezse None (İngilizcesinden çevrilir). Künye/reklam sayfaları gizlenir."""
+    get = get or (lambda u: _get(u, raw=True))
+    links = (fetch or at_home)(chapter["tr_id"])
+    n = len(links["saver"])
+    if not n:
+        return None
+    picks = sorted({0, 1, n // 2, n - 2, n - 1} & set(range(n)))
+    images = []
+    for i in picks:
+        blob = get(links["saver"][i])
+        images.append((blob, _mime(blob)))
+    try:
+        qc, model = _ask(_image_parts(QC_PROMPT.format(n=len(images)), images), models, complete, log, max_tokens=800)
+    except RuntimeError as e:
+        log(f"  Türkçe bölüm denetlenemedi: {e}")
+        return None
+    try:
+        score = int(qc.get("score") or 0)
+    except (TypeError, ValueError):
+        score = 0
+    if not qc.get("turkish") or score < min_score:
+        log(f"  hazır Türkçe bölüm {chapter['number']} geçmedi (puan {score}): {str(qc.get('note') or '')[:120]}")
+        return None
+    credit = set()
+    for c in qc.get("credit_pages") or []:
+        try:
+            credit.add(picks[int(c) - 1])
+        except (TypeError, ValueError, IndexError):
+            pass
+    data = {"index": chapter["index"], "number": chapter["number"], "chapter_id": chapter["tr_id"], "v": 2,
+            "source": "tr", "qc": {"score": score, "note": str(qc.get("note") or "")[:300], "model": model},
+            "title": chapter.get("title") or "", "model": model, "t": int(time.time()),
+            "pages": [{"file": f, "skip": i in credit, "items": []} for i, f in enumerate(links["files"])]}
+    store.save(slug, data)
+    return data
+
+
+def process_chapter(store: MangaStore, slug: str, chapter: dict, models: list[str], log=print, prefer_tr: bool = True,
+                    **kw) -> dict | None:
+    """Önce hazır Türkçe (denetimden geçerse), yoksa İngilizcesinden yapay zekâ çevirisi."""
+    if prefer_tr and chapter.get("tr_id"):
+        data = use_turkish(store, slug, chapter, models, log=log, **kw)
+        if data:
+            return data
+    if chapter.get("id"):
+        return translate_chapter(store, slug, chapter, models, log=log, **kw)
+    return None
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -337,6 +494,8 @@ def main(argv: list[str] | None = None) -> None:
     c.add_argument("--son", type=int, default=0)
     c.add_argument("--en-cok", type=int, default=0, help="bu çalıştırmada en çok kaç bölüm")
     c.add_argument("--model", default=os.environ.get("NOVEL_EPUB_MANGA_MODELS", DEFAULT_MODELS))
+    c.add_argument("--makine", action="store_true", help="hazır Türkçe bölümü kullanma, hep İngilizcesinden çevir")
+    c.add_argument("--yeniden", action="store_true", help="çevrilmiş bölümleri de baştan çevir")
     sub.add_parser("guncelle", help="bütün mangaların bölüm listesini yeniler")
     a = ap.parse_args(argv)
     store = MangaStore(Path(a.klasor))
@@ -346,7 +505,8 @@ def main(argv: list[str] | None = None) -> None:
     elif a.cmd == "ekle":
         slug = add(store, a.link)
         meta = store.meta(slug)
-        print(f"{slug}: {meta['title']} — {len(meta['chapters'])} İngilizce bölüm")
+        tr = sum(1 for c in meta["chapters"] if c.get("tr_id"))
+        print(f"{slug}: {meta['title']} — {len(meta['chapters'])} bölüm ({tr} tanesinin hazır Türkçesi var)")
     elif a.cmd == "guncelle":
         for slug in store.slugs():
             add(store, store.meta(slug)["id"])
@@ -357,19 +517,23 @@ def main(argv: list[str] | None = None) -> None:
             raise SystemExit(f"{a.slug} yok")
         done = store.translated(a.slug)
         todo = [ch for ch in meta["chapters"] if ch["index"] >= a.ilk and (not a.son or ch["index"] <= a.son)
-                and ch["index"] not in done]
+                and (a.yeniden or ch["index"] not in done)]
         if a.en_cok:
             todo = todo[:a.en_cok]
         models = [m.strip() for m in a.model.split(",") if m.strip()]
         for ch in todo:
             t0 = time.time()
             try:
-                data = translate_chapter(store, a.slug, ch, models)
+                data = process_chapter(store, a.slug, ch, models, prefer_tr=not a.makine)
             except RuntimeError as e:
                 print(f"Bölüm {ch['number']}: durdu ({e})")
                 break
-            n = sum(len(p["bubbles"]) for p in data["pages"])
-            print(f"Bölüm {ch['number']}: {len(data['pages'])} sayfa, {n} yazı ({data['model']}, {time.time() - t0:.0f} sn)")
+            if not data:
+                print(f"Bölüm {ch['number']}: atlandı (İngilizcesi yok, hazır Türkçesi geçmedi)")
+                continue
+            n = sum(len(p.get("items") or []) for p in data["pages"])
+            how = f"hazır Türkçe, puan {data['qc']['score']}" if data.get("source") == "tr" else f"{n} yazı"
+            print(f"Bölüm {ch['number']}: {len(data['pages'])} sayfa, {how} ({data['model']}, {time.time() - t0:.0f} sn)")
 
 
 if __name__ == "__main__":
