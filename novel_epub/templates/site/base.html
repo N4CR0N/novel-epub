@@ -5,30 +5,41 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#112321">
+<meta name="theme-color" content="#0f1918">
 <title>{% block title %}Kitaplık{% endblock %}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Manrope:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="{{ url_for('static', filename='site.css') }}">
-<script src="{{ url_for('static', filename='theme.js') }}"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;0,7..72,700;1,7..72,400&family=Manrope:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="{{ asset('site.css') }}">
+<script src="{{ asset('theme.js') }}"></script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
 {% block header %}
 <header class="top">
-  <a class="brand" href="{{ url_for('home') }}">Kitaplık</a>
-  <nav class="top-nav" aria-label="Ana menü">
-    <a href="{{ url_for('home') }}"{% if nav == 'home' %} aria-current="page"{% endif %}>Ana sayfa</a>
-    <a href="{{ url_for('browse') }}"{% if nav == 'browse' %} aria-current="page"{% endif %}>Kitaplar</a>
-    <a href="{{ url_for('my_list') }}"{% if nav == 'list' %} aria-current="page"{% endif %}>Listem</a>
+  <div class="top-in">
+    <a class="brand" href="{{ url_for('home') }}"><span class="brand-mark" aria-hidden="true">K</span>Kitaplık</a>
+    <nav class="top-nav" aria-label="Ana menü">
+      <a href="{{ url_for('home') }}"{% if nav == 'home' %} aria-current="page"{% endif %}>Ana sayfa</a>
+      <a href="{{ url_for('browse') }}"{% if nav == 'browse' %} aria-current="page"{% endif %}>Kitaplar</a>
+      <a href="{{ url_for('my_list') }}"{% if nav == 'list' %} aria-current="page"{% endif %}>Listem</a>
+    </nav>
     <form class="top-search" action="{{ url_for('browse') }}" role="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
       <input type="search" name="q" placeholder="Kitap ya da yazar ara" aria-label="Kitap ya da yazar ara">
     </form>
-    <button class="theme-toggle" type="button" data-theme-toggle aria-label="Açık ya da koyu tema">Tema</button>
-    <form method="post" action="{{ url_for('logout') }}"><button type="submit" class="link-button">Çıkış</button></form>
-  </nav>
+    <div class="top-tools">
+      <button class="icon-button" type="button" data-theme-toggle aria-label="Açık ya da koyu tema" title="Tema">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
+      </button>
+      {% if user %}<span class="avatar" title="{{ user }}" aria-hidden="true">{{ user[:1]|upper }}</span>{% endif %}
+      <form method="post" action="{{ url_for('logout') }}"><button type="submit" class="link-button">Çıkış</button></form>
+    </div>
+  </div>
 </header>
 {% endblock %}
 <main>{% block main %}{% endblock %}</main>
+{% block footer %}
+<footer class="foot"><p>Kitaplık özel bir okuma odasıdır; içerik yalnız giriş yapan okurlara açıktır.</p></footer>
+{% endblock %}
 </body>
 </html>

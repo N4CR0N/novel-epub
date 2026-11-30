@@ -1,26 +1,52 @@
 {% extends "base.html" %}
 {% block main %}
-<section class="intro">
-  <h1>{{ shelf|length }} kitapta {{ total_done|num }} bölüm Türkçe</h1>
-  {% if active %}
-  {% set a = active[0] %}
-  <p class="lede">Şu an <a href="{{ url_for('book', slug=a.slug) }}">{{ a.title }}</a> çevriliyor.</p>
-  <div class="now">
-    <div class="bar" role="progressbar" aria-valuenow="{{ a.pct }}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{ a.pct }}%"></span></div>
-    <p class="muted small">{{ a.done|num }} / {{ a.total|num }} bölüm, son bölüm {{ ago(a.last) }} eklendi</p>
+{% if hero %}
+<section class="hero" aria-labelledby="hero-title">
+  <img class="hero-bg" src="{{ url_for('cover', slug=hero.slug) }}" alt="">
+  <div class="hero-in">
+    <a class="cover hero-cover" href="{{ url_for('book', slug=hero.slug) }}">
+      <img src="{{ url_for('cover', slug=hero.slug) }}" alt="" width="200" height="300">
+    </a>
+    <div class="hero-text">
+      <p class="hero-tag">{% if hero.status == 'suruyor' %}<span class="pulse" aria-hidden="true"></span>Şu an çevriliyor{% else %}Son eklenen{% endif %}</p>
+      <h1 id="hero-title"><a href="{{ url_for('book', slug=hero.slug) }}">{{ hero.title }}</a></h1>
+      {% if hero.author %}<p class="hero-author">{{ hero.author }}{% if hero.origin %}, {{ ORIGINS[hero.origin] }} romanı{% endif %}</p>{% endif %}
+      {% if hero.genre_list %}
+      <ul class="chips small-chips">
+        {% for g in hero.genre_list[:5] %}<li><a class="chip" href="{{ url_for('browse', tur=g) }}">{{ g }}</a></li>{% endfor %}
+      </ul>
+      {% endif %}
+      <div class="hero-progress">
+        <div class="bar" role="progressbar" aria-label="Çeviri ilerlemesi" aria-valuenow="{{ hero.pct }}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{ hero.pct }}%"></span></div>
+        <p class="small"><strong>{{ hero.done|num }}</strong> / {{ hero.total|num }} bölüm Türkçe
+          {%- if hero.status == 'suruyor' %}, son bölüm {{ ago(hero.last) }}{% endif %}{% if hero.day %}, 24 saatte +{{ hero.day|num }}{% endif %}</p>
+      </div>
+      <div class="actions">
+        {% if hero_at %}<a class="button" href="{{ url_for('read', slug=hero.slug, index=hero_at) }}">Devam et: Bölüm {{ hero_at }}</a>
+        {% elif hero_first %}<a class="button" href="{{ url_for('read', slug=hero.slug, index=hero_first) }}">Okumaya başla</a>{% endif %}
+        <a class="button ghost" href="{{ url_for('book', slug=hero.slug) }}">Bölümler</a>
+      </div>
+    </div>
   </div>
-  {% endif %}
 </section>
+{% endif %}
+
+<ul class="stats" aria-label="Kitaplık özeti">
+  <li><strong>{{ shelf|length }}</strong><span>kitap</span></li>
+  <li><strong>{{ total_done|num }}</strong><span>Türkçe bölüm</span></li>
+  <li><strong>{{ today|num }}</strong><span>son 24 saatte</span></li>
+  <li><strong>{{ waiting|length }}</strong><span>kitap sırada</span></li>
+</ul>
 
 {% if cont %}
 <section class="block">
-  <h2>Kaldığın yerden</h2>
+  <div class="block-head"><h2>Kaldığın yerden</h2><a class="small" href="{{ url_for('my_list') }}">Listem</a></div>
   <ul class="continue">
     {% for b in cont %}
     <li>
       <a class="continue-card" href="{{ url_for('read', slug=b.slug, index=b.at) }}">
         <img src="{{ url_for('cover', slug=b.slug) }}" alt="" loading="lazy" width="54" height="81">
-        <span><strong>{{ b.title }}</strong><span class="muted">Devam: Bölüm {{ b.at }}</span>
+        <span><strong>{{ b.title }}</strong><span class="muted small">Devam: Bölüm {{ b.at }} / {{ b.total|num }}</span>
           <span class="bar thin"><span style="width: {{ ((b.at / b.total * 100) if b.total else 0)|round|int }}%"></span></span></span>
       </a>
     </li>
@@ -31,33 +57,51 @@
 
 <div class="split">
   <section class="block">
-    <div class="block-head"><h2>Son güncellenenler</h2></div>
+    <div class="block-head"><h2>Son güncellenenler</h2><a class="small" href="{{ url_for('browse', sira='guncel') }}">Tümü</a></div>
     <ol class="feed">
       {% for r in recent %}
       <li>
-        <a href="{{ url_for('read', slug=r.slug, index=r.index) }}">
-          <span class="feed-book">{{ r.book }}</span>
-          <span class="feed-ch">{{ r.title or ('Bölüm ' ~ r.index) }}</span>
-        </a>
+        <a class="feed-cover" href="{{ url_for('book', slug=r.slug) }}" tabindex="-1" aria-hidden="true">
+          <img src="{{ url_for('cover', slug=r.slug) }}" alt="" loading="lazy" width="44" height="66"></a>
+        <span class="feed-main">
+          <a class="feed-book" href="{{ url_for('book', slug=r.slug) }}">{{ r.book }}</a>
+          <a class="feed-ch" href="{{ url_for('read', slug=r.slug, index=r.index) }}"><span class="feed-num">Bölüm {{ r.index }}</span> {{ r.title|short }}</a>
+        </span>
         <span class="feed-meta">
           <span class="muted small">{{ ago(r.t) }}</span>
-          {% if r.count %}<span class="small new-count">24 saatte +{{ r.count|num }}</span>{% endif %}
+          {% if r.count %}<span class="new-count">+{{ r.count|num }}</span>{% endif %}
         </span>
       </li>
       {% endfor %}
     </ol>
   </section>
 
-  <section class="block">
-    <div class="block-head"><h2>Türlere göz at</h2></div>
-    <ul class="chips">
-      {% for g in top_genres %}
-      <li><a class="chip" href="{{ url_for('browse', tur=g) }}">{{ g }} <span class="muted">{{ genre_count[g] }}</span></a></li>
-      {% endfor %}
-    </ul>
-    <p class="small"><a href="{{ url_for('browse', durum='tamam') }}">Çevirisi tamamlanan kitaplar</a> ve
-      <a href="{{ url_for('browse', durum='suruyor') }}">çevirisi süren kitaplar</a></p>
-  </section>
+  <aside class="side">
+    {% if longest %}
+    <section class="panel">
+      <h2>En uzun çeviriler</h2>
+      <ol class="rank">
+        {% for b in longest %}
+        <li><a href="{{ url_for('book', slug=b.slug) }}">
+          <span class="rank-n">{{ loop.index }}</span>
+          <img src="{{ url_for('cover', slug=b.slug) }}" alt="" loading="lazy" width="36" height="54">
+          <span><span class="rank-title">{{ b.title }}</span><span class="muted small">{{ b.done|num }} bölüm, {{ b|pct }}</span></span>
+        </a></li>
+        {% endfor %}
+      </ol>
+    </section>
+    {% endif %}
+    <section class="panel">
+      <h2>Türler</h2>
+      <ul class="chips">
+        {% for g in top_genres %}
+        <li><a class="chip" href="{{ url_for('browse', tur=g) }}">{{ g }} <span class="muted">{{ genre_count[g] }}</span></a></li>
+        {% endfor %}
+      </ul>
+      <p class="small side-links"><a href="{{ url_for('browse', durum='tamam') }}">Çevirisi tamamlananlar</a>
+        <a href="{{ url_for('browse', durum='suruyor') }}">Çevirisi sürenler</a></p>
+    </section>
+  </aside>
 </div>
 
 {% if ongoing %}
@@ -80,7 +124,7 @@
 
 {% if waiting %}
 <section class="block">
-  <h2>Sırada bekleyenler</h2>
+  <div class="block-head"><h2>Sırada bekleyenler</h2></div>
   <ol class="queue">
     {% for b in waiting %}<li><span>{{ b.title }}</span><span class="muted small">{{ b.total|num }} bölüm</span></li>{% endfor %}
   </ol>

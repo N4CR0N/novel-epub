@@ -204,6 +204,15 @@ class Library:
         return next((b for b in self.books() if b["slug"] == slug), None)
 
     # --- bölümler ------------------------------------------------------------------------------------------
+    def first_ready(self, slug: str) -> int | None:
+        """Çevrilmiş ilk bölümün numarası (yalnız dosya adlarına bakar)."""
+        try:
+            with os.scandir(self.root / slug / "ceviri") as it:
+                nums = [int(e.name[:-5]) for e in it if e.name.endswith(".json") and e.name[:-5].isdigit()]
+        except OSError:
+            return None
+        return min(nums) if nums else None
+
     def titles(self, slug: str) -> dict[int, str]:
         """Çevrilmiş bölümlerin Türkçe başlıkları (değişen dosyalar yeniden okunur)."""
         d = self.root / slug / "ceviri"
@@ -405,6 +414,21 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     fails: dict[str, list[float]] = {}
     cover_lock = threading.Lock()
     app.jinja_env.globals.update(ago=_ago)
+    static_dir = base / "static" / "site"
+
+    def asset(name: str) -> str:
+        """Durağan dosya adresi + değişiklik zamanı: tarayıcı eski CSS/JS'yi önbellekten getirmesin."""
+        try:
+            v = int((static_dir / name).stat().st_mtime)
+        except OSError:
+            v = 0
+        return url_for("static", filename=name, v=v)
+
+    app.jinja_env.globals["asset"] = asset
+
+    @app.context_processor
+    def current_user():
+        return {"user": session.get("user")}
     app.jinja_env.filters["num"] = lambda n: f"{int(n or 0):,}".replace(",", ".")
     # Listede numara ayrı sütunda: başlıktaki "Bölüm 12:" tekrarını at.
     app.jinja_env.filters["short"] = lambda t: re.sub(r"^\s*(Bölüm|Chapter)\s*\d+\s*[:.\-–—]?\s*", "", t or "") or t
@@ -491,7 +515,13 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
             for g in b["genre_list"]:
                 genre_count[g] = genre_count.get(g, 0) + 1
         top_genres = sorted(genre_count, key=lambda g: (-genre_count[g], g))[:14]
+        hero = (active or sorted(shelf, key=lambda b: -b["last"]) or [None])[0]
+        hero_at = (mine.get(hero["slug"]) or {}).get("chapter") if hero else None
+        hero_first = lib.first_ready(hero["slug"]) if hero and not hero_at else None
+        longest = sorted(shelf, key=lambda b: -b["done"])[:5]
         return render_template("home.html", shelf=shelf, waiting=waiting, cont=cont[:4], active=active,
+                               hero=hero, hero_at=hero_at, hero_first=hero_first, longest=longest,
+                               today=sum(b.get("day", 0) for b in books),
                                finished=finished[:12], recent=lib.recent(8), top_genres=top_genres,
                                ongoing=[b for b in shelf if b["status"] in ("suruyor", "yarim")],
                                genre_count=genre_count, total_done=total_done, total_all=total_all,
