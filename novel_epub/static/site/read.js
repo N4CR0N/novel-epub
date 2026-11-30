@@ -40,9 +40,11 @@
   mark();
 
   // Kaldığın yer: bölüm açılınca ve kaydırdıkça (en çok 4 saniyede bir) sunucuya yazılır.
+  // Konum yalnız bölüm metnine göre (alttaki yorumlar sayılmaz): metnin sonu ekranın altına gelince %100.
+  function span() { return art.offsetTop + art.offsetHeight - window.innerHeight; }
   function fraction() {
-    var h = document.documentElement.scrollHeight - window.innerHeight;
-    return h > 0 ? window.scrollY / h : 0;
+    var h = span();
+    return h > 0 ? Math.min(1, Math.max(0, window.scrollY / h)) : 1;
   }
   var last = 0, pending = null;
   function save() {
@@ -64,9 +66,9 @@
 
   var pos = parseFloat(art.dataset.pos || "0");
   window.addEventListener("load", function () {
-    if (pos > 0.02) {
-      window.scrollTo(0, pos * (document.documentElement.scrollHeight - window.innerHeight));
-    }
+    paint();
+    if (location.hash) return;  // yoruma giden bağlantı: konuma kaydırma, konumu da değiştirme
+    if (pos > 0.02) window.scrollTo(0, pos * span());
     paint();
     save();
   });

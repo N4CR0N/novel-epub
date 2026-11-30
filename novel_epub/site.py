@@ -24,6 +24,7 @@ from flask import Flask, Response, abort, jsonify, redirect, render_template, re
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from .cleaner import clean_output_paragraphs
+from .community import Community, CommentError
 
 GENRES_TR = {
     "action": "Aksiyon", "adventure": "Macera", "fantasy": "Fantastik", "drama": "Dram", "martial arts": "Dövüş Sanatları",
@@ -37,7 +38,7 @@ GENRES_TR = {
 }
 ORIGINS = {"cin": "Çin", "kore": "Kore", "japon": "Japon"}
 SORTS = {"guncel": "Son güncellenen", "oran": "Çeviri oranı", "bolum": "Bölüm sayısı", "ad": "Ada göre (A-Z)",
-         "yeni": "Kitaplığa yeni eklenen"}
+         "yeni": "Kitaplığa yeni eklenen", "puan": "Okur puanı", "favori": "En çok favorilenen"}
 STATUS_NAMES = {"suruyor": "Çevriliyor", "tamam": "Çevirisi tamamlandı", "yarim": "Sırası gelince sürecek",
                 "sirada": "Sırada"}
 
@@ -286,6 +287,9 @@ class Users:
         _write_json(self.path, d)
         os.chmod(self.path, 0o600)
 
+    def names(self) -> set[str]:
+        return set(self._load())
+
     def check(self, name: str, password: str) -> bool:
         h = self._load().get(name)
         return bool(h) and check_password_hash(h, password)
@@ -358,7 +362,8 @@ def browse_books(books: list[dict], status: str = "", genres: list[str] | None =
         ql = q.lower()
         out = [b for b in out if ql in b["title"].lower() or ql in b["author"].lower()]
     keys = {"guncel": lambda b: -b["last"], "oran": lambda b: (-b["pct"], -b["done"]),
-            "bolum": lambda b: -b["total"], "ad": lambda b: b["title"].lower(), "yeni": lambda b: -b["added"]}
+            "bolum": lambda b: -b["total"], "ad": lambda b: b["title"].lower(), "yeni": lambda b: -b["added"],
+            "puan": lambda b: (-b.get("rating", 0), -b.get("votes", 0)), "favori": lambda b: -b.get("favs", 0)}
     out.sort(key=keys.get(sort, keys["guncel"]))
     return out
 
@@ -388,6 +393,11 @@ def _ago(ts: float) -> str:
     return f"{s // 86400} gün önce"
 
 
+def _hue(name: str) -> int:
+    """Kullanıcı adından sabit renk tonu (avatar)."""
+    return sum(map(ord, name or "")) * 47 % 360
+
+
 def _client_ip() -> str:
     return request.headers.get("CF-Connecting-IP") or request.remote_addr or "?"
 
@@ -410,6 +420,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     users = Users(data / "kullanicilar.json")
     progress = Progress(data / "ilerleme.json")
     shelf_store = Shelf(data / "liste.json")
+    social = Community(data / "topluluk.db")
     covers = data / "kapak"
     fails: dict[str, list[float]] = {}
     cover_lock = threading.Lock()
@@ -429,16 +440,30 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     @app.context_processor
     def current_user():
         return {"user": session.get("user")}
+
+    def all_books() -> list[dict]:
+        """Kitaplar + okur puanı ve favori sayısı (kartlarda gösterilir)."""
+        books = lib.books()
+        rates, favs = social.ratings(), social.favorite_counts()
+        for b in books:
+            b["rating"], b["votes"] = rates.get(b["slug"], (0, 0))
+            b["favs"] = favs.get(b["slug"], 0)
+        return books
+
+    def back_to(slug: str, chapter: int, anchor: str = "yorumlar") -> Response:
+        target = url_for("read", slug=slug, index=chapter) if chapter else url_for("book", slug=slug)
+        return redirect(f"{target}#{anchor}")
     app.jinja_env.filters["num"] = lambda n: f"{int(n or 0):,}".replace(",", ".")
     # Listede numara ayrı sütunda: başlıktaki "Bölüm 12:" tekrarını at.
     app.jinja_env.filters["short"] = lambda t: re.sub(r"^\s*(Bölüm|Chapter)\s*\d+\s*[:.\-–—]?\s*", "", t or "") or t
-    app.jinja_env.globals.update(STATUS_NAMES=STATUS_NAMES, ORIGINS=ORIGINS, SORTS=SORTS)
+    app.jinja_env.globals.update(STATUS_NAMES=STATUS_NAMES, ORIGINS=ORIGINS, SORTS=SORTS, hue=_hue)
+    app.jinja_env.filters["date"] = lambda ts: datetime.fromtimestamp(ts).strftime("%d.%m.%Y") if ts else ""
     app.jinja_env.filters["pct"] = lambda b: "<%1" if b["done"] and not b["pct"] else f"%{b['pct']}"
 
     @app.after_request
     def headers(resp: Response):
         resp.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
-        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["Referrer-Policy"] = "same-origin"
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["Content-Security-Policy"] = (
@@ -459,9 +484,14 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
                 abort(401)
             return redirect(url_for("login", next=request.full_path if request.query_string else request.path))
         if request.method != "GET":  # CSRF: yalnız aynı siteden
-            origin = request.headers.get("Origin") or request.headers.get("Referer") or ""
-            if origin and not origin.startswith(request.host_url.rstrip("/")):
-                abort(403)
+            fetch_site = request.headers.get("Sec-Fetch-Site")
+            if fetch_site:
+                if fetch_site not in ("same-origin", "none"):
+                    abort(403)
+            else:
+                origin = request.headers.get("Origin") or request.headers.get("Referer") or ""
+                if origin and not origin.startswith(request.host_url.rstrip("/")):
+                    abort(403)
         return None
 
     @app.get("/robots.txt")
@@ -481,6 +511,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
                 session.clear()
                 session.permanent = True
                 session["user"] = name
+                social.touch(name)
                 fails.pop(ip, None)
                 nxt = request.args.get("next") or ""
                 # next uygulama içi yol (önek yok): alt yolda yayımlanınca öneki ekle.
@@ -497,7 +528,8 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
 
     @app.get("/")
     def home():
-        books = lib.books()
+        social.touch(session["user"])
+        books = all_books()
         mine = progress.get(session["user"])
         shelf = [b for b in books if b["done"]]
         waiting = [b for b in books if not b["done"]]
@@ -505,7 +537,11 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         for b in sorted(shelf, key=lambda b: -(mine.get(b["slug"], {}).get("t", 0))):
             p = mine.get(b["slug"])
             if p:
-                cont.append({**b, "at": p["chapter"]})
+                at, pos = p["chapter"], p.get("pos", 0)
+                # Bölümü bitirdiyse ve sonraki çevrildiyse sonrakine götür.
+                nxt = at + 1 if pos >= 0.97 and (lib.root / b["slug"] / "ceviri" / f"{at + 1:05d}.json").exists() else None
+                cont.append({**b, "at": at, "pos": pos, "t": p["t"], "next": nxt,
+                             "ch_title": lib.chapter_title(b["slug"], nxt or at)})
         total_done = sum(b["done"] for b in books)
         total_all = sum(b["total"] for b in books)
         active = [b for b in books if b["status"] == "suruyor"]
@@ -525,11 +561,12 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
                                finished=finished[:12], recent=lib.recent(8), top_genres=top_genres,
                                ongoing=[b for b in shelf if b["status"] in ("suruyor", "yarim")],
                                genre_count=genre_count, total_done=total_done, total_all=total_all,
+                               comments=social.recent_comments(5), titles={b["slug"]: b["title"] for b in books},
                                user=session["user"], nav="home")
 
     @app.get("/kitaplar")
     def browse():
-        books = lib.books()
+        books = all_books()
         args = request.args
         genres = [g for g in args.getlist("tur") if g]
         status, origin = args.get("durum", ""), args.get("koken", "")
@@ -555,12 +592,86 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
 
     @app.get("/listem")
     def my_list():
-        books = {b["slug"]: b for b in lib.books()}
-        mine = progress.get(session["user"])
-        history = sorted(({**books[k], "at": v["chapter"], "t": v["t"]} for k, v in mine.items() if k in books),
-                         key=lambda b: -b["t"])
-        saved = [books[k] for k in shelf_store.get(session["user"]) if k in books]
-        return render_template("list.html", history=history, saved=saved, nav="list")
+        return redirect(url_for("profile", name=session["user"]))
+
+    @app.get("/profil")
+    def my_profile():
+        return redirect(url_for("profile", name=session["user"]))
+
+    @app.get("/profil/<name>")
+    def profile(name: str):
+        if name not in users.names():
+            abort(404)
+        books = {b["slug"]: b for b in all_books()}
+        mine = progress.get(name)
+        counts = social.read_counts(name)
+        history = sorted(({**books[k], "at": v["chapter"], "pos": v.get("pos", 0), "t": v["t"],
+                           "read": counts.get(k, 0)} for k, v in mine.items() if k in books), key=lambda b: -b["t"])
+        favs = [books[k] for k in social.favorites(name) if k in books]
+        saved = [books[k] for k in shelf_store.get(name) if k in books]
+        comments = social.recent_comments(30, user=name)
+        return render_template("profile.html", name=name, me=name == session["user"], info=social.profile(name),
+                               history=history, favs=favs, saved=saved, comments=comments,
+                               titles={k: b["title"] for k, b in books.items()}, nav="profile",
+                               tab=request.args.get("sekme", "okuduklari"))
+
+    @app.post("/profil")
+    def save_profile():
+        social.set_bio(session["user"], request.form.get("hakkinda", ""))
+        return redirect(url_for("profile", name=session["user"]))
+
+    @app.post("/api/favori")
+    def toggle_favorite():
+        slug = str((request.get_json(silent=True) or {}).get("kitap") or "")
+        if not lib.book(slug):
+            abort(400)
+        on = social.toggle_favorite(session["user"], slug)
+        return jsonify(favorite=on, count=social.favorite_counts().get(slug, 0))
+
+    @app.post("/api/puan")
+    def rate():
+        d = request.get_json(silent=True) or {}
+        slug, score = str(d.get("kitap") or ""), d.get("puan")
+        if not lib.book(slug) or not isinstance(score, int) or not 0 <= score <= 5:
+            abort(400)
+        social.rate(session["user"], slug, score)
+        avg, votes = social.ratings().get(slug, (0, 0))
+        return jsonify(mine=score, avg=avg, votes=votes)
+
+    @app.post("/kitap/<slug>/yorum")
+    def add_comment(slug: str):
+        if not lib.book(slug):
+            abort(404)
+        chapter = request.form.get("bolum", 0, type=int) or 0
+        parent = request.form.get("ust", type=int)
+        try:
+            cid = social.add_comment(session["user"], slug, chapter, request.form.get("metin", ""),
+                                     bool(request.form.get("spoiler")), parent)
+        except CommentError as e:
+            session["comment_error"] = str(e)
+            session["comment_draft"] = (request.form.get("metin") or "")[:1000]
+            return back_to(slug, chapter)
+        return back_to(slug, chapter, f"yorum-{cid}")
+
+    @app.post("/yorum/<int:cid>/sil")
+    def delete_comment(cid: int):
+        place = social.delete_comment(cid, session["user"])
+        if not place:
+            abort(403)
+        return back_to(place["slug"], place["chapter"])
+
+    @app.post("/api/yorum/<int:cid>/begen")
+    def like_comment(cid: int):
+        res = social.toggle_like(cid, session["user"])
+        if not res:
+            abort(404)
+        return jsonify(liked=res[0], count=res[1])
+
+    def comment_context(slug: str, chapter: int) -> dict:
+        order = "top" if request.args.get("yorum") == "begeni" else "new"
+        return {"comments": social.comments(slug, chapter, session["user"], order), "comment_order": order,
+                "comment_total": social.comment_count(slug, chapter), "comment_chapter": chapter,
+                "comment_error": session.pop("comment_error", ""), "comment_draft": session.pop("comment_draft", "")}
 
     @app.post("/api/liste")
     def toggle_list():
@@ -571,7 +682,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
 
     @app.get("/kitap/<slug>")
     def book(slug: str):
-        b = lib.book(slug)
+        b = next((x for x in all_books() if x["slug"] == slug), None)
         if not b:
             abort(404)
         m = lib.meta(slug) or {}
@@ -591,7 +702,10 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         return render_template("book.html", b=b, chapters=chapters[(page - 1) * PAGE: page * PAGE], page=page,
                                pages=pages, page_size=PAGE, mine=mine, first_ready=first_ready, desc=desc, labels=labels,
                                newest=sorted(titles)[-1] if titles else None,
-                               listed=slug in shelf_store.get(session["user"]), nav="browse")
+                               listed=slug in shelf_store.get(session["user"]), nav="browse",
+                               favorite=slug in social.favorites(session["user"]),
+                               my_rating=social.my_rating(session["user"], slug),
+                               chapter_comments=social.chapter_comment_counts(slug), **comment_context(slug, 0))
 
     @app.get("/kitap/<slug>/<int:index>")
     def read(slug: str, index: int):
@@ -604,7 +718,8 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         next_i = min((i for i in titles if i > index), default=None)
         mine = progress.get(session["user"]).get(slug)
         pos = mine["pos"] if mine and mine.get("chapter") == index else 0
-        return render_template("read.html", b=b, ch=ch, prev_i=prev_i, next_i=next_i, pos=pos, last_i=max(titles))
+        return render_template("read.html", b=b, ch=ch, prev_i=prev_i, next_i=next_i, pos=pos, last_i=max(titles),
+                               **comment_context(slug, index))
 
     @app.post("/api/ilerleme")
     def save_progress():
@@ -617,6 +732,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         except (TypeError, ValueError):
             pos = 0.0
         progress.set(session["user"], slug, chapter, pos)
+        social.mark_read(session["user"], slug, chapter)
         return jsonify(ok=True)
 
     @app.get("/api/ara/<slug>")

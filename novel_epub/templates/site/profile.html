@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} | Kitaplık{% endblock %}
+{% block main %}
+<section class="profile-head">
+  {% with who=name, big=True %}{% include "_avatar.html" %}{% endwith %}
+  <div class="profile-id">
+    <h1>{{ name }}</h1>
+    {% if info.bio %}<p class="bio">{{ info.bio }}</p>{% elif me %}<p class="muted">Henüz kendinden söz etmedin.</p>{% endif %}
+    {% if info.joined %}<p class="muted small">{{ info.joined|date }} tarihinden beri okur</p>{% endif %}
+    {% if me %}
+    <details class="bio-edit">
+      <summary>Profili düzenle</summary>
+      <form method="post" action="{{ url_for('save_profile') }}">
+        <label for="hakkinda" class="small">Hakkında (en çok 300 karakter)</label>
+        <textarea id="hakkinda" name="hakkinda" rows="2" maxlength="300">{{ info.bio }}</textarea>
+        <button type="submit" class="button small-button">Kaydet</button>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+  <ul class="profile-stats" aria-label="Okuma sayıları">
+    <li><strong>{{ info.read|num }}</strong><span>bölüm okudu</span></li>
+    <li><strong>{{ history|length }}</strong><span>kitaba başladı</span></li>
+    <li><strong>{{ info.favorites }}</strong><span>favori</span></li>
+    <li><strong>{{ info.comments }}</strong><span>yorum</span></li>
+  </ul>
+</section>
+
+{% set tabs = [('okuduklari', 'Okudukları' if not me else 'Okuduklarım', history|length),
+               ('favoriler', 'Favoriler', favs|length),
+               ('okuyacaklari', 'Okuyacaklarım' if me else 'Okuyacakları', saved|length),
+               ('yorumlar', 'Yorumlar', comments|length)] %}
+<nav class="tabs" aria-label="Profil bölümleri">
+  {% for key, label, n in tabs %}
+  <a href="?sekme={{ key }}"{% if tab == key %} aria-current="page"{% endif %}>{{ label }} <span class="muted">{{ n }}</span></a>
+  {% endfor %}
+</nav>
+
+{% if tab == 'favoriler' %}
+  {% if favs %}
+  <ul class="shelf">{% for b in favs %}{% with at=None %}{% include "_card.html" %}{% endwith %}{% endfor %}</ul>
+  {% else %}<p class="empty">{{ 'Kitap sayfasındaki "Favorilere ekle" düğmesiyle beğendiğin kitapları burada toplayabilirsin.' if me else 'Henüz favori kitap yok.' }}</p>{% endif %}
+
+{% elif tab == 'okuyacaklari' %}
+  {% if saved %}
+  <ul class="shelf">{% for b in saved %}{% with at=None %}{% include "_card.html" %}{% endwith %}{% endfor %}</ul>
+  {% else %}<p class="empty">{{ 'Kitap sayfasındaki "Okuyacaklarıma ekle" düğmesiyle buraya kitap ekleyebilirsin.' if me else 'Liste boş.' }}</p>{% endif %}
+
+{% elif tab == 'yorumlar' %}
+  {% if comments %}
+  <ol class="profile-comments">
+    {% for c in comments %}
+    <li>
+      <p class="small"><a href="{{ url_for('read', slug=c.slug, index=c.chapter) if c.chapter else url_for('book', slug=c.slug) }}#yorum-{{ c.id }}"><strong>{{ titles.get(c.slug, c.slug) }}</strong>{% if c.chapter %}, Bölüm {{ c.chapter }}{% endif %}</a>
+        <span class="muted">{{ ago(c.t) }}</span></p>
+      {% if c.spoiler %}<details class="spoiler"><summary>Spoiler içeriyor, görmek için dokun</summary><p class="comment-text">{{ c.body }}</p></details>
+      {% else %}<p class="comment-text">{{ c.body }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}<p class="empty">Henüz yorum yok.</p>{% endif %}
+
+{% else %}
+  {% if history %}
+  <ul class="reading-list">
+    {% for b in history %}
+    <li>
+      <a class="reading-row" href="{{ url_for('read', slug=b.slug, index=b.at) }}">
+        <img src="{{ url_for('cover', slug=b.slug) }}" alt="" loading="lazy" width="60" height="90">
+        <span class="reading-main">
+          <strong>{{ b.title }}</strong>
+          <span class="muted small">Bölüm {{ b.at }} / {{ b.done|num }} çevrilmiş{% if b.pos > 0.02 %}, bölümde %{{ (b.pos * 100)|round|int }}{% endif %} · {{ ago(b.t) }}</span>
+          <span class="bar thin"><span style="width: {{ ((b.at / b.total * 100) if b.total else 0)|round|int }}%"></span></span>
+          <span class="muted small">{{ b.read|num }} bölüm okundu</span>
+        </span>
+        {% if me %}<span class="button small-button">Devam et</span>{% endif %}
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">{{ 'Henüz bir kitap okumadın.' if me else 'Henüz bir kitap okumadı.' }} <a href="{{ url_for('browse') }}">Kitaplara göz at</a>.</p>
+  {% endif %}
+{% endif %}
+{% endblock %}

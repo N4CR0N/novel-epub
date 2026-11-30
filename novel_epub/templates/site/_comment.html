@@ -1,0 +1,46 @@
+{# Tek yorum. c: yorum; reply: yanıt mı #}
+<li class="comment{% if reply %} reply{% endif %}" id="yorum-{{ c.id }}">
+  {% with who=c.user, big=False %}{% include "_avatar.html" %}{% endwith %}
+  <div class="comment-body">
+    <p class="comment-meta">
+      {% if c.deleted %}<span class="muted">Silinmiş yorum</span>
+      {% else %}<a class="comment-user" href="{{ url_for('profile', name=c.user) }}">{{ c.user }}</a>{% endif %}
+      <span class="muted small">{{ ago(c.t) }}</span>
+    </p>
+    {% if not c.deleted %}
+    {% if c.spoiler %}
+    <details class="spoiler"><summary>Spoiler içeriyor, görmek için dokun</summary><p class="comment-text">{{ c.body }}</p></details>
+    {% else %}
+    <p class="comment-text">{{ c.body }}</p>
+    {% endif %}
+    <div class="comment-actions">
+      <button type="button" class="like" data-like="{{ url_for('like_comment', cid=c.id) }}" aria-pressed="{{ 'true' if c.liked else 'false' }}"
+              aria-label="Beğen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/></svg>
+        <span data-count>{{ c.likes or '' }}</span>
+      </button>
+      {% if not reply %}
+      <details class="reply-box">
+        <summary>Yanıtla</summary>
+        <form method="post" action="{{ url_for('add_comment', slug=c.slug) }}" class="comment-form compact">
+          <input type="hidden" name="bolum" value="{{ c.chapter }}"><input type="hidden" name="ust" value="{{ c.id }}">
+          <textarea name="metin" rows="2" maxlength="2000" required placeholder="{{ c.user }} kullanıcısına yanıt yaz" aria-label="Yanıt"></textarea>
+          <div class="form-row"><label class="check"><input type="checkbox" name="spoiler" value="1"> Spoiler</label>
+            <button type="submit" class="button small-button">Yanıtla</button></div>
+        </form>
+      </details>
+      {% endif %}
+      {% if c.user == user %}
+      <form method="post" action="{{ url_for('delete_comment', cid=c.id) }}" class="inline" data-confirm="Yorum silinsin mi?">
+        <button type="submit" class="text-button">Sil</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+    {% if c.replies %}
+    <ol class="replies">
+      {% for c in c.replies %}{% with reply=True %}{% include "_comment.html" %}{% endwith %}{% endfor %}
+    </ol>
+    {% endif %}
+  </div>
+</li>

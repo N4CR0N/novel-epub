@@ -62,14 +62,14 @@ def test_home_shows_progress_percent_and_status(client):
 def test_book_page_reader_and_progress(client):
     login(client)
     html = client.get("/kitap/ornek-suren").get_data(as_text=True)
-    assert "<span class=\"num\">4</span>Lorem" in html and "Henüz çevrilmedi" in html and "4 / 10 bölüm" in html
+    assert "<span class=\"num\">4</span><span class=\"ch-t\">Lorem" in html and "Henüz çevrilmedi" in html and "4 / 10 bölüm" in html
     r = client.get("/kitap/ornek-suren/2")
     page = r.get_data(as_text=True)
     assert r.status_code == 200 and "Lorem paragraf 2." in page and "/kitap/ornek-suren/3" in page
     assert client.get("/kitap/ornek-suren/7").status_code == 404  # çevrilmemiş
     assert client.post("/api/ilerleme", json={"kitap": "ornek-suren", "bolum": 2, "konum": 0.5}).status_code == 200
     assert "Devam et: Bölüm 2" in client.get("/kitap/ornek-suren").get_data(as_text=True)
-    assert "Devam: Bölüm 2" in client.get("/").get_data(as_text=True)
+    assert "Kaldığın yerden devam et" in client.get("/").get_data(as_text=True)
     assert [h["index"] for h in client.get("/api/ara/ornek-suren?q=3").get_json()] == [3]
 
 
@@ -141,9 +141,11 @@ def test_reading_list_toggle_and_my_list_page(client):
     login(client)
     assert client.post("/api/liste", json={"kitap": "ornek-tamam"}).get_json() == {"listed": True}
     client.post("/api/ilerleme", json={"kitap": "ornek-suren", "bolum": 3, "konum": 0.2})
-    html = client.get("/listem").get_data(as_text=True)
-    assert "Okuyacaklarım" in html and "Tamam Kitap" in html and "Bölüm 3 / 10" in html
-    assert "Listemde" in client.get("/kitap/ornek-tamam").get_data(as_text=True)
+    assert client.get("/listem").headers["Location"].endswith("/profil/okur")
+    html = client.get("/profil/okur").get_data(as_text=True)
+    assert "Okuduklarım" in html and "Süren Kitap" in html and "Bölüm 3 / 4" in html and "bölümde %20" in html
+    assert "Tamam Kitap" in client.get("/profil/okur?sekme=okuyacaklari").get_data(as_text=True)
+    assert "Okuyacaklarımda" in client.get("/kitap/ornek-tamam").get_data(as_text=True)
     assert client.post("/api/liste", json={"kitap": "ornek-tamam"}).get_json() == {"listed": False}
 
 
@@ -170,3 +172,73 @@ def test_daily_new_chapter_count_comes_from_count_history_not_file_times(tmp_pat
 def test_static_files_are_versioned_so_browsers_do_not_keep_old_css(client):
     html = client.get("/giris").get_data(as_text=True)
     assert "site.css?v=" in html and "login.js?v=" in html
+
+
+def test_favorites_ratings_and_profile(client):
+    login(client)
+    assert client.post("/api/favori", json={"kitap": "ornek-tamam"}).get_json() == {"favorite": True, "count": 1}
+    assert client.post("/api/puan", json={"kitap": "ornek-tamam", "puan": 4}).get_json()["avg"] == 4
+    assert client.post("/api/puan", json={"kitap": "ornek-tamam", "puan": 9}).status_code == 400
+    book = client.get("/kitap/ornek-tamam").get_data(as_text=True)
+    assert "Favorilerde" in book and 'data-mine="4"' in book
+    assert "Tamam Kitap" in client.get("/profil/okur?sekme=favoriler").get_data(as_text=True)
+    client.post("/profil", data={"hakkinda": "Lorem okur"})
+    assert "Lorem okur" in client.get("/profil/okur").get_data(as_text=True)
+    assert client.get("/profil/yok-boyle").status_code == 404
+    assert "4.0 <span class=\"muted\">(1)" in client.get("/kitaplar?sira=puan").get_data(as_text=True)
+
+
+def test_comments_replies_likes_spoilers_and_delete(client, tmp_path):
+    login(client)
+    r = client.post("/kitap/ornek-suren/yorum", data={"metin": "Lorem <b>yorum</b>", "bolum": "2"})
+    assert "/kitap/ornek-suren/2#yorum-1" in r.headers["Location"]
+    client.post("/kitap/ornek-suren/yorum", data={"metin": "Yanıt", "bolum": "2", "ust": "1"})
+    client.post("/kitap/ornek-suren/yorum", data={"metin": "Gizli olay", "spoiler": "1"})
+    page = client.get("/kitap/ornek-suren/2").get_data(as_text=True)
+    assert "Lorem &lt;b&gt;yorum&lt;/b&gt;" in page and "Yanıt" in page and "Bölüm yorumları" in page
+    book = client.get("/kitap/ornek-suren").get_data(as_text=True)
+    assert "Spoiler içeriyor" in book and 'class="ch-c"' in book
+    assert client.post("/api/yorum/1/begen").get_json() == {"liked": True, "count": 1}
+    assert client.post("/kitap/ornek-suren/yorum", data={"metin": "   "}).status_code == 302
+    assert "Yorum boş olamaz" in client.get("/kitap/ornek-suren").get_data(as_text=True)
+    client.post("/yorum/1/sil")  # yanıtı var: "silinmiş" diye kalır
+    page = client.get("/kitap/ornek-suren/2").get_data(as_text=True)
+    assert "Silinmiş yorum" in page and "Yanıt" in page
+    home = client.get("/").get_data(as_text=True)
+    assert "Son yorumlar" in home
+
+
+def test_comment_rate_limit(tmp_path):
+    from novel_epub.community import Community, CommentError
+    c = Community(tmp_path / "t.db")
+    for i in range(5):
+        c.add_comment("a", "k", 0, f"yorum {i}")
+    with pytest.raises(CommentError):
+        c.add_comment("a", "k", 0, "fazla")
+    assert c.delete_comment(1, "b") is None  # başkasının yorumu silinmez
+
+
+def test_reader_has_home_link_and_home_resumes_reading(client):
+    login(client)
+    page = client.get("/kitap/ornek-suren/2").get_data(as_text=True)
+    assert 'aria-label="Ana sayfa"' in page
+    client.post("/api/ilerleme", json={"kitap": "ornek-suren", "bolum": 2, "konum": 0.5})
+    home = client.get("/").get_data(as_text=True)
+    assert "Kaldığın yerden devam et" in home and "%50" in home and "/kitap/ornek-suren/2" in home
+
+
+def test_same_site_form_posts_work_even_with_null_origin(client):
+    login(client)
+    ok = client.post("/kitap/ornek-suren/yorum", data={"metin": "Lorem"},
+                     headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"})
+    assert ok.status_code == 302
+    bad = client.post("/kitap/ornek-suren/yorum", data={"metin": "Lorem"}, headers={"Sec-Fetch-Site": "cross-site"})
+    assert bad.status_code == 403
+    assert client.post("/cikis", headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"}).status_code == 302
+
+
+def test_finished_chapter_points_to_next_on_home(client):
+    login(client)
+    client.post("/api/ilerleme", json={"kitap": "ornek-suren", "bolum": 2, "konum": 1.0})
+    home = client.get("/").get_data(as_text=True)
+    assert "Sonraki bölüme geç" in home and "/kitap/ornek-suren/3" in home

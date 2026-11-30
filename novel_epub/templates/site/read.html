@@ -3,7 +3,14 @@
 {% block body_class %}reading{% endblock %}
 {% block header %}
 <header class="read-top">
-  <a class="back" href="{{ url_for('book', slug=b.slug) }}">{{ b.title }}<span class="muted"> / Bölüm {{ ch.index }} ({{ last_i }} hazır)</span></a>
+  <nav class="read-crumbs" aria-label="Konum">
+    <a class="brand-mark home-link" href="{{ url_for('home') }}" title="Ana sayfa" aria-label="Ana sayfa">K</a>
+    <a class="crumb-home" href="{{ url_for('home') }}">Ana sayfa</a>
+    <span class="crumb-sep" aria-hidden="true">/</span>
+    <a class="back" href="{{ url_for('book', slug=b.slug) }}">{{ b.title }}</a>
+    <span class="crumb-sep" aria-hidden="true">/</span>
+    <span class="crumb-ch muted">Bölüm {{ ch.index }}</span>
+  </nav>
   <span class="read-progress" aria-hidden="true"><span></span></span>
   <button type="button" class="settings-toggle" aria-expanded="false" aria-controls="settings">Ayarlar</button>
 </header>
@@ -45,5 +52,7 @@
   {% if next_i %}<a class="button" href="{{ url_for('read', slug=b.slug, index=next_i) }}" rel="next">Sonraki bölüm</a>
   {% else %}<span class="muted small">{% if b.status == 'tamam' %}Kitabın sonu{% else %}Sonraki bölüm henüz çevrilmedi{% endif %}</span>{% endif %}
 </nav>
+<div class="read-comments">{% include "_comments.html" %}</div>
 <script src="{{ asset('read.js') }}"></script>
+<script src="{{ asset('social.js') }}"></script>
 {% endblock %}

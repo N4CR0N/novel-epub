@@ -16,6 +16,12 @@
         {%- elif b.status == 'yarim' %}Kuyrukta sırası gelince çevirisi sürecek
         {%- else %}Çeviri sırası bekliyor{% endif -%}
       </p>
+      <ul class="book-stats">
+        <li title="Okur puanı"><span class="star" aria-hidden="true">★</span> <strong data-avg>{{ b.rating or '–' }}</strong>
+          <span class="muted small">(<span data-votes>{{ b.votes }}</span> oy)</span></li>
+        <li><span class="heart" aria-hidden="true">♥</span> <strong data-favs>{{ b.favs }}</strong> <span class="muted small">favori</span></li>
+        <li><a href="#yorumlar"><strong>{{ comment_total }}</strong> <span class="small">yorum</span></a></li>
+      </ul>
       <div class="bar"><span style="width: {{ b.pct }}%"></span></div>
       <p class="small muted">{{ b.done|num }} / {{ b.total|num }} bölüm Türkçe
         {%- if mine %}, sen {{ mine.chapter }}. bölümdesin{% endif %}</p>
@@ -28,8 +34,18 @@
         {% if newest and b.status != 'tamam' %}
         <a class="button ghost" href="{{ url_for('read', slug=b.slug, index=newest) }}">En yeni: Bölüm {{ newest }}</a>
         {% endif %}
+        <button type="button" class="button ghost fav" data-fav data-url="{{ url_for('toggle_favorite') }}" data-book="{{ b.slug }}"
+                aria-pressed="{{ 'true' if favorite else 'false' }}">{{ 'Favorilerde' if favorite else 'Favorilere ekle' }}</button>
         <button type="button" class="button ghost" data-list-toggle data-url="{{ url_for('toggle_list') }}"
-                data-book="{{ b.slug }}" aria-pressed="{{ 'true' if listed else 'false' }}">{{ 'Listemde' if listed else 'Listeme ekle' }}</button>
+                data-book="{{ b.slug }}" aria-pressed="{{ 'true' if listed else 'false' }}">{{ 'Okuyacaklarımda' if listed else 'Okuyacaklarıma ekle' }}</button>
+      </div>
+      <div class="rate" data-rate data-url="{{ url_for('rate') }}" data-book="{{ b.slug }}" data-mine="{{ my_rating }}">
+        <span class="small muted">Puanın:</span>
+        <span class="stars" role="radiogroup" aria-label="Puan ver">
+          {% for n in range(1, 6) %}<button type="button" role="radio" data-score="{{ n }}" aria-checked="{{ 'true' if my_rating == n else 'false' }}"
+            aria-label="{{ n }} yıldız" class="{{ 'on' if n <= my_rating else '' }}">★</button>{% endfor %}
+        </span>
+        <button type="button" class="text-button" data-score="0"{% if not my_rating %} hidden{% endif %}>Kaldır</button>
       </div>
       {% if b.genre_list %}
       <ul class="chips small-chips">
@@ -75,7 +91,7 @@
       {% for c in chapters %}
       <li{% if mine and mine.chapter == c.index %} class="here"{% endif %}>
         {% if c.ready %}
-        <a href="{{ url_for('read', slug=b.slug, index=c.index) }}"><span class="num">{{ c.index }}</span>{{ c.title|short }}</a>
+        <a href="{{ url_for('read', slug=b.slug, index=c.index) }}"><span class="num">{{ c.index }}</span><span class="ch-t">{{ c.title|short }}</span>{% if chapter_comments.get(c.index) %}<span class="ch-c" title="Yorum">{{ chapter_comments[c.index] }}</span>{% endif %}</a>
         {% else %}
         <span class="pending"><span class="num">{{ c.index }}</span>Henüz çevrilmedi</span>
         {% endif %}
@@ -83,6 +99,8 @@
       {% endfor %}
     </ol>
   </section>
+  {% include "_comments.html" %}
 </article>
 <script src="{{ asset('book.js') }}"></script>
+<script src="{{ asset('social.js') }}"></script>
 {% endblock %}
