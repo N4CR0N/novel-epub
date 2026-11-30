@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}{{ ch.title }} | {{ b.title }}{% endblock %}
+{% block body_class %}reading{% endblock %}
+{% block header %}
+<header class="read-top">
+  <a class="back" href="{{ url_for('book', slug=b.slug) }}">{{ b.title }}<span class="muted"> / Bölüm {{ ch.index }}</span></a>
+  <button type="button" class="settings-toggle" aria-expanded="false" aria-controls="settings">Ayarlar</button>
+</header>
+<div id="settings" class="settings" hidden>
+  <div class="setting">
+    <span>Tema</span>
+    <div class="seg" role="group" aria-label="Tema">
+      <button type="button" data-set-theme="gece">Gece</button>
+      <button type="button" data-set-theme="kagit">Kâğıt</button>
+      <button type="button" data-set-theme="sepya">Sepya</button>
+    </div>
+  </div>
+  <div class="setting">
+    <span>Yazı boyutu</span>
+    <div class="seg"><button type="button" data-size="-1" aria-label="Küçült">A−</button><button type="button" data-size="1" aria-label="Büyüt">A+</button></div>
+  </div>
+  <div class="setting">
+    <span>Satır aralığı</span>
+    <div class="seg"><button type="button" data-lh="-0.1" aria-label="Daralt">Sık</button><button type="button" data-lh="0.1" aria-label="Aç">Geniş</button></div>
+  </div>
+  <div class="setting">
+    <span>Yazı tipi</span>
+    <div class="seg"><button type="button" data-font="serif">Tırnaklı</button><button type="button" data-font="sans">Düz</button></div>
+  </div>
+</div>
+{% endblock %}
+{% block main %}
+<article class="chapter" data-book="{{ b.slug }}" data-index="{{ ch.index }}" data-pos="{{ pos }}"
+         data-save="{{ url_for('save_progress') }}"
+         {% if prev_i %}data-prev="{{ url_for('read', slug=b.slug, index=prev_i) }}"{% endif %}
+         {% if next_i %}data-next="{{ url_for('read', slug=b.slug, index=next_i) }}"{% endif %}>
+  <h1>{{ ch.title }}</h1>
+  {% for p in ch.paragraphs %}<p>{{ p }}</p>
+  {% endfor %}
+</article>
+<nav class="chapter-nav">
+  {% if prev_i %}<a class="button ghost" href="{{ url_for('read', slug=b.slug, index=prev_i) }}" rel="prev">Önceki bölüm</a>{% else %}<span></span>{% endif %}
+  <a class="small" href="{{ url_for('book', slug=b.slug, s=((ch.index - 1) // 100) + 1) }}">Bölüm listesi</a>
+  {% if next_i %}<a class="button" href="{{ url_for('read', slug=b.slug, index=next_i) }}" rel="next">Sonraki bölüm</a>
+  {% else %}<span class="muted small">{% if b.status == 'tamam' %}Kitabın sonu{% else %}Sonraki bölüm henüz çevrilmedi{% endif %}</span>{% endif %}
+</nav>
+<script src="{{ url_for('static', filename='read.js') }}"></script>
+{% endblock %}
