@@ -53,6 +53,9 @@
       body: JSON.stringify({ kitap: art.dataset.book, bolum: Number(art.dataset.index), konum: fraction() })
     }).catch(function () { /* bağlantı yoksa bir sonraki kaydırmada denenir */ });
   }
+  var bar = document.querySelector(".read-progress > span");
+  function paint() { if (bar) bar.style.width = Math.round(fraction() * 100) + "%"; }
+  window.addEventListener("scroll", paint, { passive: true });
   window.addEventListener("scroll", function () {
     if (pending) return;
     pending = setTimeout(save, Math.max(0, 4000 - (Date.now() - last)));
@@ -64,6 +67,7 @@
     if (pos > 0.02) {
       window.scrollTo(0, pos * (document.documentElement.scrollHeight - window.innerHeight));
     }
+    paint();
     save();
   });
 

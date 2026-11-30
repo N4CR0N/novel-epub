@@ -17,7 +17,13 @@
 {% block header %}
 <header class="top">
   <a class="brand" href="{{ url_for('home') }}">Kitaplık</a>
-  <nav class="top-nav">
+  <nav class="top-nav" aria-label="Ana menü">
+    <a href="{{ url_for('home') }}"{% if nav == 'home' %} aria-current="page"{% endif %}>Ana sayfa</a>
+    <a href="{{ url_for('browse') }}"{% if nav == 'browse' %} aria-current="page"{% endif %}>Kitaplar</a>
+    <a href="{{ url_for('my_list') }}"{% if nav == 'list' %} aria-current="page"{% endif %}>Listem</a>
+    <form class="top-search" action="{{ url_for('browse') }}" role="search">
+      <input type="search" name="q" placeholder="Kitap ya da yazar ara" aria-label="Kitap ya da yazar ara">
+    </form>
     <button class="theme-toggle" type="button" data-theme-toggle aria-label="Açık ya da koyu tema">Tema</button>
     <form method="post" action="{{ url_for('logout') }}"><button type="submit" class="link-button">Çıkış</button></form>
   </nav>

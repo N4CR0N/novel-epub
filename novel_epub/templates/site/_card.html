@@ -1,0 +1,13 @@
+{# Kitap kartı: kapak + mühür (çeviri yüzdesi) + ad + durum + ilerleme. b: kitap; at: kaldığın bölüm (isteğe bağlı) #}
+<li class="book-card">
+  <a href="{{ url_for('book', slug=b.slug) }}">
+    <span class="cover">
+      <img src="{{ url_for('cover', slug=b.slug) }}" alt="" loading="lazy" width="200" height="300">
+      <span class="seal{% if b.pct == 100 %} seal-full{% endif %}" aria-label="Yüzde {{ b.pct }} çevrildi">{{ b|pct }}</span>
+    </span>
+    <span class="book-title">{{ b.title }}</span>
+    <span class="book-state state-{{ b.status }}">{{ STATUS_NAMES[b.status] }}{% if b.status == 'suruyor' %}, {{ ago(b.last) }}{% endif %}</span>
+    <span class="bar thin"><span style="width: {{ b.pct }}%"></span></span>
+    <span class="muted small">{{ b.done|num }} / {{ b.total|num }} bölüm{% if at %}<span class="here-mark">Kaldığın bölüm: {{ at }}</span>{% endif %}</span>
+  </a>
+</li>

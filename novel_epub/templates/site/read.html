@@ -3,7 +3,8 @@
 {% block body_class %}reading{% endblock %}
 {% block header %}
 <header class="read-top">
-  <a class="back" href="{{ url_for('book', slug=b.slug) }}">{{ b.title }}<span class="muted"> / Bölüm {{ ch.index }}</span></a>
+  <a class="back" href="{{ url_for('book', slug=b.slug) }}">{{ b.title }}<span class="muted"> / Bölüm {{ ch.index }} ({{ last_i }} hazır)</span></a>
+  <span class="read-progress" aria-hidden="true"><span></span></span>
   <button type="button" class="settings-toggle" aria-expanded="false" aria-controls="settings">Ayarlar</button>
 </header>
 <div id="settings" class="settings" hidden>

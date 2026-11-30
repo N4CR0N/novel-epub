@@ -1,16 +1,10 @@
 {% extends "base.html" %}
-{% macro seal(b) -%}
-<span class="seal{% if b.pct == 100 %} seal-full{% endif %}" aria-label="Yüzde {{ b.pct }} çevrildi">{{ b|pct }}</span>
-{%- endmacro %}
-{% macro state(b) -%}
-{%- if b.status == 'suruyor' %}Şu an çevriliyor{% elif b.status == 'tamam' %}Tamamlandı{% elif b.status == 'yarim' %}Sırası gelince sürecek{% else %}Sırada{% endif -%}
-{%- endmacro %}
 {% block main %}
 <section class="intro">
   <h1>{{ shelf|length }} kitapta {{ total_done|num }} bölüm Türkçe</h1>
-  {% if active %}<p class="lede">Şu an <a href="{{ url_for('book', slug=active[0].slug) }}">{{ active[0].title }}</a> çevriliyor.</p>{% endif %}
   {% if active %}
   {% set a = active[0] %}
+  <p class="lede">Şu an <a href="{{ url_for('book', slug=a.slug) }}">{{ a.title }}</a> çevriliyor.</p>
   <div class="now">
     <div class="bar" role="progressbar" aria-valuenow="{{ a.pct }}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{ a.pct }}%"></span></div>
     <p class="muted small">{{ a.done|num }} / {{ a.total|num }} bölüm, son bölüm {{ ago(a.last) }} eklendi</p>
@@ -26,7 +20,8 @@
     <li>
       <a class="continue-card" href="{{ url_for('read', slug=b.slug, index=b.at) }}">
         <img src="{{ url_for('cover', slug=b.slug) }}" alt="" loading="lazy" width="54" height="81">
-        <span><strong>{{ b.title }}</strong><span class="muted">Devam: Bölüm {{ b.at }}</span></span>
+        <span><strong>{{ b.title }}</strong><span class="muted">Devam: Bölüm {{ b.at }}</span>
+          <span class="bar thin"><span style="width: {{ ((b.at / b.total * 100) if b.total else 0)|round|int }}%"></span></span></span>
       </a>
     </li>
     {% endfor %}
@@ -34,25 +29,54 @@
 </section>
 {% endif %}
 
-<section class="block">
-  <h2>Kitaplar</h2>
-  <ul class="shelf">
-    {% for b in shelf %}
-    <li class="book-card">
-      <a href="{{ url_for('book', slug=b.slug) }}">
-        <span class="cover">
-          <img src="{{ url_for('cover', slug=b.slug) }}" alt="" loading="lazy" width="200" height="300">
-          {{ seal(b) }}
+<div class="split">
+  <section class="block">
+    <div class="block-head"><h2>Son güncellenenler</h2></div>
+    <ol class="feed">
+      {% for r in recent %}
+      <li>
+        <a href="{{ url_for('read', slug=r.slug, index=r.index) }}">
+          <span class="feed-book">{{ r.book }}</span>
+          <span class="feed-ch">{{ r.title or ('Bölüm ' ~ r.index) }}</span>
+        </a>
+        <span class="feed-meta">
+          <span class="muted small">{{ ago(r.t) }}</span>
+          {% if r.count > 1 %}<span class="small new-count">+{{ r.count|num }} bölüm</span>{% endif %}
         </span>
-        <span class="book-title">{{ b.title }}</span>
-        <span class="book-state state-{{ b.status }}">{{ state(b) }}</span>
-        <span class="bar thin"><span style="width: {{ b.pct }}%"></span></span>
-        <span class="muted small">{{ b.done|num }} / {{ b.total|num }} bölüm</span>
-      </a>
-    </li>
-    {% endfor %}
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+
+  <section class="block">
+    <div class="block-head"><h2>Türlere göz at</h2></div>
+    <ul class="chips">
+      {% for g in top_genres %}
+      <li><a class="chip" href="{{ url_for('browse', tur=g) }}">{{ g }} <span class="muted">{{ genre_count[g] }}</span></a></li>
+      {% endfor %}
+    </ul>
+    <p class="small"><a href="{{ url_for('browse', durum='tamam') }}">Çevirisi tamamlanan kitaplar</a> ve
+      <a href="{{ url_for('browse', durum='suruyor') }}">çevirisi süren kitaplar</a></p>
+  </section>
+</div>
+
+{% if ongoing %}
+<section class="block">
+  <div class="block-head"><h2>Çevirisi sürenler</h2><a class="small" href="{{ url_for('browse') }}">Bütün kitaplar</a></div>
+  <ul class="shelf">
+    {% for b in ongoing %}{% with at=None %}{% include "_card.html" %}{% endwith %}{% endfor %}
   </ul>
 </section>
+{% endif %}
+
+{% if finished %}
+<section class="block">
+  <div class="block-head"><h2>Çevirisi tamamlananlar</h2><a class="small" href="{{ url_for('browse', durum='tamam') }}">Hepsi</a></div>
+  <ul class="shelf">
+    {% for b in finished %}{% with at=None %}{% include "_card.html" %}{% endwith %}{% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 {% if waiting %}
 <section class="block">
