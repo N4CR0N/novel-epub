@@ -24,7 +24,7 @@ from flask import Flask, Response, abort, jsonify, redirect, render_template, re
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from .cleaner import clean_output_paragraphs
-from .community import Community, CommentError
+from .community import STATUSES, Community, CommentError
 
 GENRES_TR = {
     "action": "Aksiyon", "adventure": "Macera", "fantasy": "Fantastik", "drama": "Dram", "martial arts": "Dövüş Sanatları",
@@ -554,6 +554,68 @@ def popularity(b: dict) -> float:
             + b.get("votes", 0) * 2 + b.get("ncomments", 0))
 
 
+def reading_stats(reads: list[tuple[str, int, int]], books: dict[str, dict], tz: str = "Europe/Istanbul",
+                  now: float | None = None) -> dict:
+    """Okuma istatistiği: bugün/hafta/toplam, gün serisi (bugün ya da dün okunduysa sürer), son 30 gün, türler."""
+    from datetime import date, timedelta
+
+    try:
+        from zoneinfo import ZoneInfo
+        zone = ZoneInfo(tz)
+    except Exception:  # saat dilimi verisi yoksa UTC
+        zone = timezone.utc
+    now = now or time.time()
+    today = datetime.fromtimestamp(now, zone).date()
+    per_day: dict[date, int] = {}
+    per_book: dict[str, int] = {}
+    genres: dict[str, int] = {}
+    for slug, _chapter, t in reads:
+        d = datetime.fromtimestamp(t, zone).date()
+        per_day[d] = per_day.get(d, 0) + 1
+        per_book[slug] = per_book.get(slug, 0) + 1
+        for g in (books.get(slug) or {}).get("genre_list", []):
+            genres[g] = genres.get(g, 0) + 1
+    streak, d = 0, today if per_day.get(today) else today - timedelta(days=1)
+    while per_day.get(d):
+        streak, d = streak + 1, d - timedelta(days=1)
+    best = run = 0
+    prev = None
+    for d in sorted(per_day):
+        run = run + 1 if prev and d - prev == timedelta(days=1) else 1
+        best, prev = max(best, run), d
+    days = [(today - timedelta(days=k)) for k in range(29, -1, -1)]
+    last30 = [{"day": d.strftime("%d.%m"), "n": per_day.get(d, 0)} for d in days]
+    week_start = today - timedelta(days=today.weekday())
+    return {"total": len(reads), "today": per_day.get(today, 0),
+            "week": sum(n for d, n in per_day.items() if d >= week_start), "streak": streak, "best": best,
+            "days_read": len(per_day), "last30": last30, "max30": max([x["n"] for x in last30] + [1]),
+            "genres": sorted(genres.items(), key=lambda x: -x[1])[:6],
+            "books": sorted(per_book.items(), key=lambda x: -x[1])[:5]}
+
+
+PUSH_HOSTS = ("fcm.googleapis.com", "updates.push.services.mozilla.com", "push.apple.com", "notify.windows.com",
+              "push.services.mozilla.com")
+
+
+def push_endpoint_ok(url: str) -> bool:
+    """Yalnız bilinen tarayıcı bildirim servislerine istek atılır (sunucu başka adrese yönlendirilemesin)."""
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url or "")
+    host = (parts.hostname or "").lower()
+    return parts.scheme == "https" and any(host == h or host.endswith("." + h) for h in PUSH_HOSTS)
+
+
+IMAGE_KINDS = {b"GIF8": "gif", b"\x89PN": "png", b"\xff\xd8\xff": "jpg", b"RIFF": "webp"}
+
+
+def image_kind(blob: bytes) -> str:
+    for magic, ext in IMAGE_KINDS.items():
+        if blob.startswith(magic) and (ext != "webp" or blob[8:12] == b"WEBP"):
+            return ext
+    return ""
+
+
 class PrefixMiddleware:
     """Site bir alt yolda yayımlanınca (/kitap) Flask'a doğru SCRIPT_NAME verir."""
 
@@ -589,7 +651,7 @@ def _client_ip() -> str:
 
 
 def create_app(library: Path, data: Path, queue_file: Path | None = None, secure: bool = False,
-               fetch_cover=None, fetch_page=None) -> Flask:
+               fetch_cover=None, fetch_page=None, notify_every: float = 0, push_post=None) -> Flask:
     base = Path(__file__).parent
     app = Flask(__name__, template_folder=str(base / "templates" / "site"), static_folder=str(base / "static" / "site"),
                 static_url_path="/static")
@@ -605,8 +667,12 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     lib = Library(Path(library).resolve(), queue_file, data / "sayim.json")
     users = Users(data / "kullanicilar.json")
     progress = Progress(data / "ilerleme.json")
-    shelf_store = Shelf(data / "liste.json")
     social = Community(data / "topluluk.db")
+    try:
+        social.migrate_shelf(json.loads((data / "liste.json").read_text("utf-8")))
+    except (OSError, ValueError):
+        social.migrate_shelf({})
+    comment_images = data / "yorum-resim"
     source_ratings = SourceRatings(data / "kaynak-puan.json", fetch_page)
     synopses = Synopses(data / "tanitim.json")
     avatars = data / "avatar"
@@ -632,7 +698,8 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     @app.context_processor
     def current_user():
         u = session.get("user")
-        return {"user": u, "has_avatar": has_avatar, "is_admin": social.is_admin(u)}
+        return {"user": u, "has_avatar": has_avatar, "is_admin": social.is_admin(u), "unread": social.unread_count(u),
+                "STATUSES": STATUSES}
 
     def all_books() -> list[dict]:
         """Kitaplar + puan (kaynak site + buradaki okurlar), favori, okur ve yorum sayısı."""
@@ -673,7 +740,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' data:; style-src 'self' https://fonts.googleapis.com; "
+            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' https://fonts.googleapis.com; "
             "style-src-attr 'unsafe-inline'; "
             "font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; "
             "form-action 'self'; base-uri 'none'")
@@ -683,7 +750,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
 
     @app.before_request
     def guard():
-        if request.endpoint in ("login", "robots", "static"):
+        if request.endpoint in ("login", "robots", "static", "manifest", "service_worker", "offline"):
             return None
         if not session.get("user"):
             if request.path.startswith("/api/"):
@@ -769,7 +836,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         return render_template("home.html", shelf=shelf, waiting=waiting, cont=cont[:4], active=active,
                                hero=hero, hero_at=hero_at, hero_first=hero_first, popular=popular, top_rated=top_rated,
                                picks=picks, genre_covers=genre_covers,
-                               n_ongoing=sum(1 for b in shelf if b["status"] in ("suruyor", "yarim")),
+                               n_ongoing=sum(1 for b in shelf if b["status"] == "suruyor"),
                                n_done=sum(1 for b in shelf if b["status"] == "tamam"),
                                today=sum(b.get("day", 0) for b in books),
                                finished=finished[:12], recent=lib.recent(8), top_genres=top_genres,
@@ -802,7 +869,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
                                origin=origin, sort=sort, q=q, nav="browse", link=link,
                                all_genres=sorted(all_genres, key=lambda g: (-all_genres[g], g)),
                                genre_count=all_genres, status_count=status_count, origin_count=origin_count,
-                               mine=progress.get(session["user"]), listed=set(shelf_store.get(session["user"])))
+                               mine=progress.get(session["user"]))
 
     @app.get("/listem")
     def my_list():
@@ -819,15 +886,29 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         books = {b["slug"]: b for b in all_books()}
         mine = progress.get(name)
         counts = social.read_counts(name)
-        history = sorted(({**books[k], "at": v["chapter"], "pos": v.get("pos", 0), "t": v["t"],
-                           "read": counts.get(k, 0)} for k, v in mine.items() if k in books), key=lambda b: -b["t"])
-        favs = [books[k] for k in social.favorites(name) if k in books]
-        saved = [books[k] for k in shelf_store.get(name) if k in books]
+        st = social.statuses(name)
+
+        def row(k: str) -> dict:
+            v = mine.get(k) or {}
+            return {**books[k], "at": v.get("chapter"), "pos": v.get("pos", 0), "t": v.get("t", 0),
+                    "read": counts.get(k, 0), "my_status": st.get(k, "")}
+
+        # Okuduğu ama durumu olmayan eski kayıtlar "okuyorum" sayılır.
+        lists = {key: [] for key in STATUSES}
+        for k in books:
+            status = st.get(k) or ("okuyor" if k in mine else "")
+            if status:
+                lists[status].append(row(k))
+        for key in lists:
+            lists[key].sort(key=lambda b: -(b["t"] or 0))
+        favs = [row(k) for k in social.favorites(name) if k in books]
         comments = social.recent_comments(30, user=name)
-        tab = request.args.get("sekme", "okuduklari")
+        tab = request.args.get("sekme", "okuyor")
+        if tab == "okuduklari":  # eski bağlantılar
+            tab = "okuyor"
         picked = [g for g in request.args.getlist("tur") if g]
         status = request.args.get("durum", "")
-        shown = {"okuduklari": history, "favoriler": favs, "okuyacaklari": saved}.get(tab, [])
+        shown = lists.get(tab) or (favs if tab == "favoriler" else [])
         genre_count: dict[str, int] = {}
         for b in shown:
             for g in b["genre_list"]:
@@ -841,10 +922,11 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
             params.update(change)
             return url_for("profile", name=name, **{k: v for k, v in params.items() if v})
 
+        stats = reading_stats(social.reads(name), books) if tab == "istatistik" else None
+        counts_tab = {key: len(v) for key, v in lists.items()}
+        counts_tab.update(favoriler=len(favs), yorumlar=len(comments))
         return render_template("profile.html", name=name, me=name == session["user"], info=social.profile(name),
-                               history=keep(history), favs=keep(favs), saved=keep(saved), comments=comments,
-                               counts={"okuduklari": len(history), "favoriler": len(favs), "okuyacaklari": len(saved),
-                                       "yorumlar": len(comments)},
+                               shown=keep(shown), comments=comments, counts=counts_tab, stats=stats,
                                titles={k: b["title"] for k, b in books.items()}, nav="profile", tab=tab,
                                picked=picked, status=status, link=link,
                                genres=sorted(genre_count, key=lambda g: (-genre_count[g], g)), genre_count=genre_count)
@@ -881,9 +963,23 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         if parent:  # eski bölüm yorumuna yanıt: aynı yere bağlanır
             chapter = next((c["chapter"] for c in social.comments(slug, None, session["user"])
                             if c["id"] == parent), 0)
+        image = ""
+        f = request.files.get("resim")
+        if f and f.filename:
+            blob = f.read(3_000_001)
+            kind = image_kind(blob)
+            if not kind or len(blob) > 3_000_000:
+                session["comment_error"] = "Resim GIF, PNG, JPG ya da WEBP olmalı ve 3 MB'ı geçmemeli."
+                session["comment_draft"] = (request.form.get("metin") or "")[:1000]
+                return back_to(slug)
+            import hashlib
+
+            image = f"{hashlib.sha256(blob).hexdigest()[:24]}.{kind}"
+            comment_images.mkdir(parents=True, exist_ok=True)
+            (comment_images / image).write_bytes(blob)
         try:
             cid = social.add_comment(session["user"], slug, chapter, request.form.get("metin", ""),
-                                     bool(request.form.get("spoiler")), parent)
+                                     bool(request.form.get("spoiler")), parent, image)
         except CommentError as e:
             session["comment_error"] = str(e)
             session["comment_draft"] = (request.form.get("metin") or "")[:1000]
@@ -916,7 +1012,37 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         slug = str((request.get_json(silent=True) or {}).get("kitap") or "")
         if not lib.book(slug):
             abort(400)
-        return jsonify(listed=shelf_store.toggle(session["user"], slug))
+        on = social.statuses(session["user"]).get(slug) != "okuyacak"
+        social.set_status(session["user"], slug, "okuyacak" if on else "")
+        return jsonify(listed=on)
+
+    @app.post("/api/durum")
+    def set_status():
+        d = request.get_json(silent=True) or {}
+        slug, status = str(d.get("kitap") or ""), str(d.get("durum") or "")
+        if not lib.book(slug) or (status and status not in STATUSES):
+            abort(400)
+        social.set_status(session["user"], slug, status)
+        return jsonify(status=status)
+
+    @app.get("/api/rehber/<slug>")
+    def guide(slug: str):
+        """Karakter ve terim rehberi: çeviri sözlüğü (kaynak → Türkçe) ve hikâye hafızasındaki karakter notları."""
+        if not lib.book(slug):
+            abort(404)
+        d = lib.root / slug
+
+        def load(name: str) -> dict:
+            try:
+                return json.loads((d / name).read_text("utf-8"))
+            except (OSError, ValueError):
+                return {}
+
+        terms = load("sozluk.json")
+        memory = load("hafiza.json")
+        chars = memory.get("characters") or {}
+        return jsonify(terms=sorted(([k, v] for k, v in terms.items() if isinstance(v, str)), key=lambda x: x[1].lower()),
+                       characters=sorted(([k, v] for k, v in chars.items() if isinstance(v, str)), key=lambda x: x[0].lower()))
 
     @app.get("/kitap/<slug>")
     def book(slug: str):
@@ -928,7 +1054,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         pick = next((p_ for p_ in social.picks() if p_["slug"] == slug), None)
         return render_template("book.html", b=b, mine=mine, first_ready=min(titles) if titles else None,
                                newest=max(titles) if titles else None,
-                               listed=slug in shelf_store.get(session["user"]), nav="browse",
+                               my_status=social.statuses(session["user"]).get(slug, ""), nav="browse",
                                favorite=slug in social.favorites(session["user"]),
                                my_rating=social.my_rating(session["user"], slug), pick=pick,
                                **comment_context(slug))
@@ -990,7 +1116,9 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         next_i = min((i for i in titles if i > index), default=None)
         mine = progress.get(session["user"]).get(slug)
         pos = mine["pos"] if mine and mine.get("chapter") == index else 0
-        return render_template("read.html", b=b, ch=ch, prev_i=prev_i, next_i=next_i, pos=pos, last_i=max(titles))
+        ahead = sorted(i for i in titles if i > index)[:10]
+        return render_template("read.html", b=b, ch=ch, prev_i=prev_i, next_i=next_i, pos=pos, last_i=max(titles),
+                               offline_urls=[url_for("read", slug=slug, index=i) for i in ahead])
 
     @app.post("/api/ilerleme")
     def save_progress():
@@ -1004,6 +1132,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
             pos = 0.0
         progress.set(session["user"], slug, chapter, pos)
         social.mark_read(session["user"], slug, chapter)
+        social.started_reading(session["user"], slug)
         return jsonify(ok=True)
 
     @app.get("/api/ara/<slug>")
@@ -1017,6 +1146,122 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
             return jsonify([{"index": int(q), "title": lib.titles(slug).get(int(q), "")}])
         hits = [{"index": i, "title": t} for i, t in sorted(lib.titles(slug).items()) if q in t.lower()]
         return jsonify(hits[:50])
+
+    @app.get("/yorum-resim/<name>")
+    def comment_image(name: str):
+        if not re.fullmatch(r"[0-9a-f]{24}\.(gif|png|jpg|webp)", name) or not (comment_images / name).exists():
+            abort(404)
+        kind = {"jpg": "jpeg"}.get(name.rsplit(".", 1)[1], name.rsplit(".", 1)[1])
+        resp = send_file((comment_images / name).resolve(), mimetype=f"image/{kind}", max_age=30 * 86400)
+        resp.headers["Cache-Control"] = "private, max-age=2592000, immutable"
+        return resp
+
+    # --- telefona kurulum (PWA), çevrimdışı okuma, bildirimler -------------------------------------------------
+    @app.get("/manifest.webmanifest")
+    def manifest():
+        base = request.script_root or ""
+        body = {"name": "Kitaplık", "short_name": "Kitaplık", "lang": "tr", "start_url": f"{base}/",
+                "scope": f"{base}/", "display": "standalone", "background_color": "#0f1918", "theme_color": "#0f1918",
+                "icons": [{"src": asset("icon-192.png"), "sizes": "192x192", "type": "image/png"},
+                          {"src": asset("icon-512.png"), "sizes": "512x512", "type": "image/png"},
+                          {"src": asset("icon-maskable.png"), "sizes": "512x512", "type": "image/png",
+                           "purpose": "maskable"}]}
+        return Response(json.dumps(body, ensure_ascii=False), mimetype="application/manifest+json")
+
+    @app.get("/sw.js")
+    def service_worker():
+        js = (static_dir / "sw.js").read_text("utf-8")
+        js = js.replace("__BASE__", request.script_root or "").replace("__VERSION__", str(int((static_dir / "sw.js").stat().st_mtime)))
+        resp = Response(js, mimetype="application/javascript")
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+    @app.get("/cevrimdisi")
+    def offline():
+        return render_template("offline.html")
+
+    @app.get("/api/push/anahtar")
+    def push_key():
+        return jsonify(key=vapid().public_key if vapid() else "")
+
+    @app.post("/api/push/abone")
+    def push_subscribe():
+        sub = request.get_json(silent=True) or {}
+        endpoint = str(sub.get("endpoint") or "")
+        if not vapid() or not push_endpoint_ok(endpoint):
+            abort(400)
+        social.add_push(session["user"], endpoint, json.dumps(sub)[:2000], request.host_url.rstrip("/"))
+        return jsonify(ok=True)
+
+    @app.post("/api/push/iptal")
+    def push_unsubscribe():
+        endpoint = str((request.get_json(silent=True) or {}).get("endpoint") or "")
+        if any(x["endpoint"] == endpoint for x in social.push_subs(session["user"])):
+            social.drop_push(endpoint)
+        return jsonify(ok=True)
+
+    @app.get("/api/bildirimler")
+    def notice_feed():
+        """Service worker bildirimi gösterirken buradan metni alır (okunmamışlar)."""
+        titles = {b["slug"]: b["title"] for b in lib.books()}
+        out = []
+        for n in social.notices(session["user"], unread_only=True, limit=5):
+            count = n["last"] - n["first"] + 1
+            out.append({"id": n["id"], "title": titles.get(n["slug"], n["slug"]),
+                        "body": f"{count} yeni bölüm: Bölüm {n['first']}" + (f"–{n['last']}" if count > 1 else ""),
+                        "url": url_for("read", slug=n["slug"], index=n["first"])})
+        return jsonify(out)
+
+    @app.get("/bildirimler")
+    def notices_page():
+        titles = {b["slug"]: b["title"] for b in lib.books()}
+        items = social.notices(session["user"])
+        social.mark_notices_read(session["user"])
+        return render_template("notices.html", items=items, titles=titles, nav="notices",
+                               push_ready=bool(vapid()), subscribed=bool(social.push_subs(session["user"])))
+
+    _vapid: list = []
+
+    def vapid():
+        if not _vapid:
+            try:
+                from .webpush import Vapid
+
+                _vapid.append(Vapid(data / "vapid.pem"))
+            except Exception:  # cryptography yoksa bildirim kapalı
+                _vapid.append(None)
+        return _vapid[0]
+
+    def notify_round() -> int:
+        """Takip edilen kitaplarda yeni bölüm varsa bildirim kaydı açar ve aboneliklere dürtü yollar."""
+        from .webpush import send
+
+        tops = {b["slug"]: b["top"] for b in lib.books() if b.get("top")}
+        sent = 0
+        for user in social.users_with_follows():
+            new = social.check_new(user, tops)
+            if not new or not vapid():
+                continue
+            for sub in social.push_subs(user):
+                code = send(vapid(), sub["endpoint"], sub.get("origin") or "mailto:kitaplik@localhost", push_post)
+                if code in (404, 410):
+                    social.drop_push(sub["endpoint"])
+                elif 200 <= code < 300:
+                    sent += 1
+        return sent
+
+    app.notify_round = notify_round  # testler ve elle çalıştırma için
+    app.library = lib
+    if notify_every:
+        def loop():
+            while True:
+                time.sleep(notify_every)
+                try:
+                    notify_round()
+                except Exception as e:  # bir tur hata verirse sonraki turda yeniden denenir
+                    app.logger.warning("bildirim turu: %s", e)
+
+        threading.Thread(target=loop, daemon=True).start()
 
     @app.get("/kapak/<slug>")
     def cover(slug: str):
@@ -1121,7 +1366,7 @@ def main(argv: list[str] | None = None) -> None:
     from werkzeug.serving import run_simple
 
     app = create_app(Path(a.kutuphane), Path(a.veri), Path(a.sira) if a.sira else None, a.guvenli, _fetch_cover,
-                     _fetch_page)
+                     _fetch_page, notify_every=900)
     wsgi = PrefixMiddleware(app, a.onek) if a.onek else app
     print(f"Okuma sitesi: http://{a.host}:{a.port}{a.onek}/  ({datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC)")
     run_simple(a.host, a.port, wsgi, threaded=True, use_reloader=False)

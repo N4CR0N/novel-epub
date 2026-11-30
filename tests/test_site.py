@@ -141,16 +141,100 @@ def test_browse_filters_by_status_genre_origin_and_sorts(client):
     assert "1 kitap" in html and "Süren Kitap" in html
 
 
-def test_reading_list_toggle_and_my_list_page(client):
+def test_reading_statuses_and_profile_lists(client):
     login(client)
-    assert client.post("/api/liste", json={"kitap": "ornek-tamam"}).get_json() == {"listed": True}
+    assert client.post("/api/liste", json={"kitap": "ornek-tamam"}).get_json() == {"listed": True}  # eski uç: okuyacağım
     client.post("/api/ilerleme", json={"kitap": "ornek-suren", "bolum": 3, "konum": 0.2})
     assert client.get("/listem").headers["Location"].endswith("/profil/okur")
-    html = client.get("/profil/okur").get_data(as_text=True)
-    assert "Okuduklarım" in html and "Süren Kitap" in html and "Bölüm 3 / 4" in html and "bölümde %20" in html
-    assert "Tamam Kitap" in client.get("/profil/okur?sekme=okuyacaklari").get_data(as_text=True)
-    assert "Okuyacaklarımda" in client.get("/kitap/ornek-tamam").get_data(as_text=True)
-    assert client.post("/api/liste", json={"kitap": "ornek-tamam"}).get_json() == {"listed": False}
+    html = client.get("/profil/okur").get_data(as_text=True)  # okumaya başlanan kitap kendiliğinden "Okuyorum"da
+    assert "Okuyorum" in html and "Süren Kitap" in html and "Bölüm 3 / 4" in html and "bölümde %20" in html
+    assert "Tamam Kitap" in client.get("/profil/okur?sekme=okuyacak").get_data(as_text=True)
+    browse = client.get("/kitaplar").get_data(as_text=True)
+    assert 'class="here-mark" href="/kitap/ornek-suren/3">Kaldığın yerden devam: Bölüm 3' in browse
+    assert client.post("/api/durum", json={"kitap": "ornek-tamam", "durum": "bitirdi"}).get_json() == {"status": "bitirdi"}
+    assert "Tamam Kitap" in client.get("/profil/okur?sekme=bitirdi").get_data(as_text=True)
+    assert client.post("/api/durum", json={"kitap": "ornek-tamam", "durum": "uydurma"}).status_code == 400
+    book = client.get("/kitap/ornek-tamam").get_data(as_text=True)
+    assert 'data-value="bitirdi" aria-pressed="true"' in book
+
+
+def test_reading_stats_streak_and_days():
+    from datetime import datetime, timedelta, timezone
+    tz = timezone.utc
+    now = datetime(2026, 11, 30, 12, tzinfo=tz).timestamp()
+    day = 86400
+    reads = [("a", 1, now - 3 * day), ("a", 2, now - 2 * day), ("a", 3, now - day), ("b", 1, now - 60), ("b", 2, now - 30),
+             ("a", 4, now - 10 * day)]
+    books = {"a": {"genre_list": ["Aksiyon"]}, "b": {"genre_list": ["Aksiyon", "Komedi"]}}
+    st = site.reading_stats(reads, books, tz="UTC", now=now)
+    assert st["total"] == 6 and st["today"] == 2 and st["streak"] == 4 and st["best"] == 4
+    assert st["last30"][-1]["n"] == 2 and st["genres"][0] == ("Aksiyon", 6) and st["books"][0] == ("a", 4)
+
+
+def test_guide_lists_glossary_and_characters(client, tmp_path):
+    login(client)
+    root = tmp_path / "kutuphane" / "ornek-suren"
+    (root / "sozluk.json").write_text(json.dumps({"Lorem Sect": "Lorem Tarikatı", "Ipsum": "İpsum"}))
+    (root / "hafiza.json").write_text(json.dumps({"characters": {"Lu Yin": "Lorem notu"}, "summary": "x"}))
+    d = client.get("/api/rehber/ornek-suren").get_json()
+    assert d["terms"] == [["Ipsum", "İpsum"], ["Lorem Sect", "Lorem Tarikatı"]] and d["characters"] == [["Lu Yin", "Lorem notu"]]
+    assert 'id="rehber"' in client.get("/kitap/ornek-suren").get_data(as_text=True)
+
+
+def test_comment_with_gif_and_emoji(client, tmp_path):
+    import io
+    login(client)
+    gif = b"GIF89a" + b"\x00" * 40
+    r = client.post("/kitap/ornek-suren/yorum", data={"metin": "Lorem 🔥", "resim": (io.BytesIO(gif), "a.gif")},
+                    content_type="multipart/form-data")
+    assert r.status_code == 302
+    book = client.get("/kitap/ornek-suren").get_data(as_text=True)
+    assert "Lorem 🔥" in book and 'class="comment-img"' in book
+    name = book.split("/yorum-resim/")[1].split('"')[0]
+    assert client.get(f"/yorum-resim/{name}").data == gif
+    client.post("/kitap/ornek-suren/yorum", data={"metin": "", "resim": (io.BytesIO(b"<svg>"), "a.svg")},
+                content_type="multipart/form-data")
+    assert "Resim GIF, PNG, JPG ya da WEBP" in client.get("/kitap/ornek-suren").get_data(as_text=True)
+    assert client.get("/yorum-resim/../veri.gif").status_code == 404
+
+
+def test_new_chapter_notifications_and_web_push(tmp_path):
+    pytest.importorskip("cryptography")
+    lib = tmp_path / "kutuphane"
+    _book(lib, "ornek-suren", "Süren Kitap", 10, 4)
+    site.Users(tmp_path / "veri" / "kullanicilar.json").add("okur", "gizli-sifre")
+    sent = []
+    app = site.create_app(lib, tmp_path / "veri", push_post=lambda url, headers: sent.append((url, headers)) or 201)
+    c = app.test_client()
+    login(c)
+    c.post("/api/favori", json={"kitap": "ornek-suren"})
+    key = c.get("/api/push/anahtar").get_json()["key"]
+    assert len(key) > 80
+    assert c.post("/api/push/abone", json={"endpoint": "http://127.0.0.1/x"}).status_code == 400  # yalnız bilinen servisler
+    sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/lorem", "keys": {"p256dh": "x", "auth": "y"}}
+    assert c.post("/api/push/abone", json=sub).status_code == 200
+    assert app.notify_round() == 0  # ilk tur: yalnız şimdiki durum kaydedilir
+    for i in (5, 6):
+        (lib / "ornek-suren" / "ceviri" / f"{i:05d}.json").write_text(json.dumps({"index": i, "title": "t", "paragraphs": ["p"]}))
+    app.library._books = None  # kitap listesi 20 sn önbellekte
+    assert app.notify_round() == 1 and sent[0][0] == sub["endpoint"]
+    assert sent[0][1]["Authorization"].startswith("vapid t=") and sent[0][1]["TTL"]
+    feed = c.get("/api/bildirimler").get_json()
+    assert feed[0]["body"] == "2 yeni bölüm: Bölüm 5–6" and feed[0]["url"].endswith("/kitap/ornek-suren/5")
+    assert 'class="bell-count">1<' in c.get("/").get_data(as_text=True)
+    assert "Süren Kitap" in c.get("/bildirimler").get_data(as_text=True)
+    assert 'class="bell-count"' not in c.get("/").get_data(as_text=True)  # sayfa açılınca okundu
+
+
+def test_pwa_manifest_service_worker_and_offline_page(client):
+    m = client.get("/manifest.webmanifest")  # girişsiz de alınır (tarayıcı çerezsiz ister)
+    assert m.status_code == 200 and m.get_json()["display"] == "standalone"
+    sw = client.get("/sw.js")
+    assert sw.status_code == 200 and "__BASE__" not in sw.get_data(as_text=True)
+    assert client.get("/cevrimdisi").status_code == 200
+    login(client)
+    page = client.get("/kitap/ornek-suren/2").get_data(as_text=True)
+    assert "data-save-offline" in page and "/kitap/ornek-suren/3" in page and "data-tts-open" in page
 
 
 def test_genre_names_and_origin_guess():

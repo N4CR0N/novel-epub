@@ -11,8 +11,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;0,7..72,700;1,7..72,400&family=Manrope:wght@400;500;600;700;800&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap">
 <link rel="icon" href="{{ asset('logo.svg') }}" type="image/svg+xml">
+<link rel="manifest" href="{{ url_for('manifest') }}">
+<link rel="apple-touch-icon" href="{{ asset('icon-192.png') }}">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="{{ asset('site.css') }}">
 <script src="{{ asset('theme.js') }}"></script>
+<script src="{{ asset('pwa.js') }}" defer data-sw="{{ url_for('service_worker') }}" data-scope="{{ url_for('home') }}"></script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
 {% block header %}
@@ -32,6 +36,9 @@
       <button class="icon-button" type="button" data-theme-toggle aria-label="Açık ya da koyu tema" title="Tema">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
       </button>
+      {% if user %}<a class="icon-button bell" href="{{ url_for('notices_page') }}" title="Bildirimler" aria-label="Bildirimler{% if unread %}, {{ unread }} yeni{% endif %}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>
+        {% if unread %}<span class="bell-count">{{ unread if unread < 10 else '9+' }}</span>{% endif %}</a>{% endif %}
       {% if user %}<a class="avatar-link" href="{{ url_for('my_profile') }}" title="Profilim: {{ user }}">{% with who=user, big=False %}{% include "_avatar.html" %}{% endwith %}</a>{% endif %}
       <form method="post" action="{{ url_for('logout') }}"><button type="submit" class="link-button">Çıkış</button></form>
     </div>

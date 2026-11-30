@@ -64,6 +64,14 @@
       <button type="button" data-contrast="yumusak">Yumuşak</button><button type="button" data-contrast="normal">Normal</button><button type="button" data-contrast="yuksek">Yüksek</button>
     </div>
   </div>
+  {% if offline_urls %}
+  <div class="set-row">
+    <h3>Çevrimdışı okuma</h3>
+    <button type="button" class="button ghost small-button wide" data-save-offline
+            data-urls="{{ offline_urls|join(' ') }}">Sonraki {{ offline_urls|length }} bölümü telefona kaydet</button>
+    <p class="small muted" data-offline-msg>Kaydedilen bölümler internet yokken de açılır.</p>
+  </div>
+  {% endif %}
   <button type="button" class="text-button" data-reset>Varsayılana dön</button>
 </section>
 {% endblock %}
@@ -94,9 +102,23 @@
   {% if prev_i %}<a href="{{ url_for('read', slug=b.slug, index=prev_i) }}" rel="prev" aria-label="Önceki bölüm"><span aria-hidden="true">‹</span><span class="dock-label">Önceki</span></a>
   {% else %}<span class="disabled" aria-hidden="true">‹</span>{% endif %}
   <button type="button" data-open-chapters aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Bölüm {{ ch.index }}</button>
+  <button type="button" data-tts-open hidden title="Sesli dinle" aria-label="Sesli dinle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="13" width="4.5" height="7" rx="1.5"/><rect x="16.5" y="13" width="4.5" height="7" rx="1.5"/></svg></button>
   {% if next_i %}<a class="next" href="{{ url_for('read', slug=b.slug, index=next_i) }}" rel="next" aria-label="Sonraki bölüm"><span class="dock-label">Sonraki</span><span aria-hidden="true">›</span></a>
   {% else %}<span class="disabled" aria-hidden="true">›</span>{% endif %}
 </nav>
+
+<section class="tts-bar" data-tts hidden aria-label="Sesli okuma">
+  <div class="tts-controls">
+    <button type="button" data-tts-prev aria-label="Önceki paragraf" title="Önceki paragraf">⏮</button>
+    <button type="button" class="tts-play" data-tts-play aria-label="Oynat">▶</button>
+    <button type="button" data-tts-next aria-label="Sonraki paragraf" title="Sonraki paragraf">⏭</button>
+  </div>
+  <label class="tts-opt">Hız <select data-tts-rate>{% for r in ['0.8', '0.9', '1', '1.1', '1.25', '1.5', '1.75'] %}<option value="{{ r }}"{% if r == '1' %} selected{% endif %}>{{ r }}×</option>{% endfor %}</select></label>
+  <label class="tts-opt">Ses <select data-tts-voice></select></label>
+  <label class="check tts-opt"><input type="checkbox" data-tts-auto checked> Bölüm bitince sonrakine geç</label>
+  <button type="button" class="icon-button" data-tts-close aria-label="Sesli okumayı kapat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  <p class="small muted tts-msg" data-tts-msg hidden></p>
+</section>
 
 <dialog class="ch-dialog" aria-labelledby="ch-dialog-title" data-list-url="{{ url_for('chapter_list', slug=b.slug) }}"
         data-read-base="{{ url_for('book', slug=b.slug) }}" data-current="{{ ch.index }}">

@@ -13,7 +13,7 @@ Depo herkese açık (MIT lisansı): gizli bilgi, kişisel bilgi, sunucu adresi a
 - `gelistir.bat` (Windows): .venv kurar, uygulamayı **kaynak koddan** pencerede açar. Kod değişince pencereyi kapat-aç.
 - Elle: `python -m venv .venv && .venv\Scripts\pip install -r requirements.txt pywebview pytest`, sonra
   `.venv\Scripts\python uygulama.py` (pencere) ya da `python -m novel_epub` (tarayıcıda, 127.0.0.1:5000).
-- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 149 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
+- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 154 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
 - Veri klasörü: exe/kaynak klasöründe `kutuphane/` varsa orası; yoksa `Belgeler\Novel EPUB` (eski sürüm) varsa o, yoksa
   `Belgeler\WebNovel Downloader & Translator` (`NOVEL_EPUB_HOME` ile değişir).
   İçinde: `kutuphane/<kaynak>-<kitap>/` (ham/, ceviri[-dil]/, ceviri_eski/, sozluk[-dil].json, hafiza[-dil].json,
@@ -162,8 +162,18 @@ Aynı kitaba ikinci iş açılmaz (409 + süren işin id'si; `pipeline._ACTIVE_B
   sayfa genişliği, hizalama, kontrast (`--max`); hepsi localStorage `kitaplik`. Kartta "Tamamlandı" rozeti = yazarın bitirdiği
   (kaynak künyesi status Completed), çeviri yüzdesinden ayrı. Tekerlek yumuşatması `behavior: "instant"` ile (sayfa
   `scroll-behavior: smooth` iken her adım ayrıca yavaşlıyordu).
+  Okuma durumu (`statuses`: okuyor/okuyacak/bitirdi/birakti; eski `liste.json` bir kez "okuyacak"a taşınır; bölüm okununca
+  durum yoksa "okuyor"); profil sekmeleri durumlar + favoriler + yorumlar + İstatistik (`reading_stats`: bugün/hafta/toplam,
+  gün serisi, son 30 gün, türler; `Europe/Istanbul`). Kitap sayfası: "Karakterler ve terimler" (`/api/rehber/<slug>`:
+  sozluk.json + hafiza.json karakterleri, notlar spoiler gizli). Yorumda emoji ve resim/GIF (`/yorum-resim/`, sihirli bayttan
+  tür, ≤3 MB; CSP img-src `blob:` önizleme için). Sesli okuma (Web Speech, paragraf paragraf, hız/ses, bölüm bitince
+  sonrakine). PWA: `/manifest.webmanifest`, `/sw.js` (önek yerleştirilir; statik + kapak önbellekte, bölümler ağ önce/önbellek
+  yedek, okuyucuda "sonraki 10 bölümü kaydet", `/cevrimdisi`), simgeler `static/site/icon-*.png`. Bildirim: `webpush.py`
+  (VAPID ES256, içeriksiz dürtü; SW metni `/api/bildirimler`'den alır; yalnız bilinen push servislerine `push_endpoint_ok`),
+  `calistir` 15 dk'da bir `notify_round` (favoriler + okuyor; ilk görüşte yalnız kaydeder, kitap başına 6 saatte bir),
+  zil simgesi + `/bildirimler`. `[hidden]` her yerde `display: none !important`.
   CSRF: `Sec-Fetch-Site` (yoksa Origin); Referrer-Policy `same-origin` (no-referrer formlarda Origin: null yapıyordu).
-  Durağan dosyalar `asset()` ile `?v=<mtime>` ekli (eski CSS önbellekte kalmasın). Ana sayfa: öne çıkan (çevrilen) kitap, sayılar, son güncellenenler (kapaklı), en uzun çeviriler, türler.
+  Durağan dosyalar `asset()` ile `?v=<mtime>` ekli (eski CSS önbellekte kalmasın). Ana sayfa: kaldığın yer / öne çıkan kitap, sayılar, çevirmenin seçimi, son güncellenenler, yanda En popüler + Son yorumlar + Türler (altında Çevirisi tamamlananlar / devam edenler kutuları).
   Sunucuda `novel-site.service` (127.0.0.1:8095, `--onek /kitap`), Cloudflare tüneline yalnız `/kitap` yolu kuralı eklendi (yedek: `/etc/cloudflared/config.yml.bak-kitap-*`); kullanıcı `said`.
 
 ## Android uygulaması (android/, dal: `android` → main'e alınınca sürümlere APK eklenir)

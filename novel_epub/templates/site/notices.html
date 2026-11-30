@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Bildirimler | Kitaplık{% endblock %}
+{% block main %}
+<section class="block first notices">
+  <h1>Bildirimler</h1>
+  <p class="muted">Favorilerindeki ve "Okuyorum" listendeki kitaplara yeni bölüm gelince burada görünür (kitap başına en çok 6 saatte bir).</p>
+  <div class="push-box" data-push data-key-url="{{ url_for('push_key') }}" data-sub-url="{{ url_for('push_subscribe') }}"
+       data-unsub-url="{{ url_for('push_unsubscribe') }}" data-subscribed="{{ '1' if subscribed else '' }}">
+    {% if push_ready %}
+    <div>
+      <strong>Telefon bildirimi</strong>
+      <p class="small muted" data-push-state>Bu cihazda bildirim kapalı.</p>
+    </div>
+    <button type="button" class="button small-button" data-push-toggle>Bildirimleri aç</button>
+    {% else %}
+    <p class="small muted">Telefon bildirimi bu sunucuda kullanılamıyor; yeni bölümler yalnız burada listelenir.</p>
+    {% endif %}
+  </div>
+  <p class="small muted ios-note" data-ios-note hidden>iPhone'da bildirim için önce Safari'de Paylaş → "Ana Ekrana Ekle" ile siteyi kur, sonra buradan aç.</p>
+  {% if items %}
+  <ol class="notice-list">
+    {% for n in items %}
+    {% set count = n.last - n.first + 1 %}
+    <li class="{{ 'new' if not n.read else '' }}">
+      <a href="{{ url_for('read', slug=n.slug, index=n.first) }}">
+        <img src="{{ url_for('cover', slug=n.slug) }}" alt="" loading="lazy" width="40" height="60">
+        <span><strong>{{ titles.get(n.slug, n.slug) }}</strong>
+          <span class="small">{{ count }} yeni bölüm: Bölüm {{ n.first }}{% if count > 1 %}–{{ n.last }}{% endif %}</span></span>
+        <span class="muted small">{{ ago(n.t) }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="empty">Henüz bildirim yok. Bir kitabı favorilerine ekle ya da okumaya başla; yeni bölüm gelince haber veririm.</p>
+  {% endif %}
+</section>
+{% endblock %}
