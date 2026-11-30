@@ -41,7 +41,7 @@
         </a>
         <span class="feed-meta">
           <span class="muted small">{{ ago(r.t) }}</span>
-          {% if r.count > 1 %}<span class="small new-count">+{{ r.count|num }} bölüm</span>{% endif %}
+          {% if r.count %}<span class="small new-count">24 saatte +{{ r.count|num }}</span>{% endif %}
         </span>
       </li>
       {% endfor %}
