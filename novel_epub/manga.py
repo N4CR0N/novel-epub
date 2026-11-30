@@ -140,7 +140,7 @@ def fetch_chapters(mid: str) -> list[dict]:
     out = []
     for num in sorted(set(en) | set(tr), key=key):
         e, t = en.get(num), tr.get(num)
-        c = {"number": num, "title": (e or t)["title"], "id": e["id"] if e else "", "pages": (e or t)["pages"]}
+        c = {"number": num, "title": (t or {}).get("title") or (e or t)["title"], "id": e["id"] if e else "", "pages": (e or t)["pages"]}
         if t:
             c.update(tr_id=t["id"], tr_pages=t["pages"])
         out.append(c)
