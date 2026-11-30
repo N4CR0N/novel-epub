@@ -853,7 +853,7 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 .bubble { position: absolute; display: flex; align-items: center; justify-content: center; padding: .15em; overflow: hidden;
   background: #fffdf8; color: #111; border-radius: 40%; text-align: center; line-height: 1.12;
   font-family: "Manrope", "Comic Sans MS", system-ui, sans-serif; font-weight: 700; cursor: pointer; }
-.bubble span { display: block; overflow-wrap: anywhere; hyphens: auto; }
+.bubble span { display: block; overflow-wrap: normal; word-break: normal; hyphens: manual; }
 .bubble.k-anlatim, .bubble.k-yazi { border-radius: 4px; }
 .bubble.k-efekt { background: transparent; color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; font-style: italic; }
 .bubble.peek, .overlay-off .bubble { opacity: 0; }
