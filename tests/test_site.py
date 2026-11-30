@@ -105,3 +105,18 @@ def test_login_redirect_keeps_subpath_prefix(tmp_path):
     r = c.post("/giris?next=/kitap/ornek-suren", data={"ad": "okur", "sifre": "gizli-sifre"},
                base_url="http://localhost/kitap")
     assert r.headers["Location"].endswith("/kitap/kitap/ornek-suren")
+
+
+def test_cached_cover_served_with_relative_data_dir(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _book(tmp_path / "kutuphane", "ornek-suren", "Süren Kitap", 2, 1)
+    site.Users(tmp_path / "veri" / "kullanicilar.json").add("okur", "gizli-sifre")
+    meta = tmp_path / "kutuphane" / "ornek-suren" / "kitap.json"
+    d = json.loads(meta.read_text())
+    d["cover_url"] = "https://ornek.test/k.jpg"
+    meta.write_text(json.dumps(d))
+    app = site.create_app("kutuphane", "veri", fetch_cover=lambda u: b"\xff\xd8\xff" + b"0" * 20)
+    c = app.test_client()
+    login(c)
+    r = c.get("/kapak/ornek-suren")
+    assert r.status_code == 200 and r.mimetype == "image/jpeg"
