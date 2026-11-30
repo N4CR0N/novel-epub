@@ -132,7 +132,7 @@ Aynı kitaba ikinci iş açılmaz (409 + süren işin id'si; `pipeline._ACTIVE_B
 - `site.py` + `templates/site/`, `static/site/`: kitaplık klasörünü girişli bir web sitesi olarak sunar (kitaplık, çeviri
   yüzdesi/durumu, kitap sayfası + 100'lük bölüm sayfaları + arama, okuyucu: tema/yazı boyutu/satır aralığı, kaldığın yer
   sunucuda `site-veri/ilerleme.json`). **Herkese açık yapılmaz** (telifli eserlerin çevirisi; kullanıcı istedi, reddedildi):
-  her sayfa giriş ister, robots.txt + X-Robots-Tag noindex, CSP, giriş denemesi sınırı (IP başına 15 dk'da 8). Kullanıcı:
+  2026-11-30'da yeniden istendi (offshore/DMCA'yı tanımayan sunucu, kimliksiz alan adı, kripto ödeme, reklam geliri, manga bölümü): yine reddedildi; kapalı/girişli kalır, izinli eserlerle meşru yol önerildi. her sayfa giriş ister, robots.txt + X-Robots-Tag noindex, CSP, giriş denemesi sınırı (IP başına 15 dk'da 8). Kullanıcı:
   `python -m novel_epub.site kullanici-ekle <ad>`; çalıştırma `... calistir --onek /kitap --guvenli --sira kitaplar.txt`.
   Keşfet `/kitaplar` (çeviri durumu, köken tahmini `origin_of`, türler `GENRES_TR` Türkçe adlarla, çoklu seçim VE;
   sıralama güncel/oran/bölüm/ad/yeni; arama), `/listem` (okunanlar + `site-veri/liste.json` okuyacaklarım), ana sayfada
