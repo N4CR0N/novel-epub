@@ -708,7 +708,7 @@ def glossary_audit_items(source: dict[int, Chapter], results: dict[int, Chapter]
 
 
 # --- tekrar temizliği (modelsiz, kesin kurallar) ---------------------------------------------------------------
-@functools.lru_cache(maxsize=50000)
+@functools.lru_cache(maxsize=4096)  # komşu bölümler için yeter; 50 bin önbellek uzun kitapta GB'larca bellek tutuyordu
 def _shingles(text: str, n: int = 3) -> frozenset[tuple[str, ...]]:
     w = re.findall(r"\w+", text.lower())
     return frozenset(tuple(w[i:i + n]) for i in range(max(1, len(w) - n + 1))) if w else frozenset()
@@ -740,7 +740,7 @@ def _src_repeats(src: list[str]) -> list[tuple[int, int]]:
     return pairs
 
 
-@functools.lru_cache(maxsize=50000)
+@functools.lru_cache(maxsize=4096)  # komşu bölümler için yeter; 50 bin önbellek uzun kitapta GB'larca bellek tutuyordu
 def _stems5(text: str) -> frozenset[str]:
     """Paragrafın içerik kelimelerinin ilk 5 harfi (çekim ekinden ve eş anlamlı küçük farklardan bağımsız)."""
     return frozenset(w[:5] for w in re.findall(r"[^\W\d_]{4,}", text.lower()))
