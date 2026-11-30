@@ -68,7 +68,8 @@ def test_book_page_reader_and_progress(client):
     r = client.get("/kitap/ornek-suren/2")
     page = r.get_data(as_text=True)
     assert r.status_code == 200 and "Lorem paragraf 2." in page and "/kitap/ornek-suren/3" in page
-    assert page.count('class="chapter-nav') == 2 and "data-open-chapters" in page and "yorum-baslik" not in page
+    assert page.count('class="chapter-nav') == 1 and 'class="read-dock"' in page and page.count("data-open-chapters") == 2
+    assert "yorum-baslik" not in page and 'id="settings"' in page
     assert client.get("/kitap/ornek-suren/7").status_code == 404  # çevrilmemiş
     assert client.post("/api/ilerleme", json={"kitap": "ornek-suren", "bolum": 2, "konum": 0.5}).status_code == 200
     assert "Devam et: Bölüm 2" in client.get("/kitap/ornek-suren").get_data(as_text=True)
@@ -260,7 +261,7 @@ def test_comment_rate_limit(tmp_path):
 def test_reader_has_home_link_and_home_resumes_reading(client):
     login(client)
     page = client.get("/kitap/ornek-suren/2").get_data(as_text=True)
-    assert 'aria-label="Ana sayfa"' in page
+    assert 'class="brand" href="/" title="Ana sayfa"' in page
     client.post("/api/ilerleme", json={"kitap": "ornek-suren", "bolum": 2, "konum": 0.5})
     home = client.get("/").get_data(as_text=True)
     assert "Kaldığın yerden devam et" in home and "%50" in home and "/kitap/ornek-suren/2" in home
@@ -336,3 +337,17 @@ def test_profile_lists_can_be_filtered_by_genre(client):
     assert "Filtrele" in html and "Tamam Kitap" in html and "Süren Kitap" not in html
     html = client.get("/profil/okur?sekme=favoriler&tur=Xianxia&tur=Romantik").get_data(as_text=True)
     assert "Bu filtreye uyan kitap yok" in html
+
+
+def test_author_finished_books_get_a_completed_badge(tmp_path):
+    lib = tmp_path / "kutuphane"
+    _book(lib, "ornek-tamam", "Tamam Kitap", 3, 3, active=False)
+    _book(lib, "ornek-suren", "Süren Kitap", 10, 4)
+    site.Users(tmp_path / "veri" / "kullanicilar.json").add("okur", "gizli-sifre")
+    (tmp_path / "veri" / "kaynak-puan.json").write_text(json.dumps(
+        {"ornek-suren": {"t": 9e9, "info": {"status": "Completed"}}, "ornek-tamam": {"t": 9e9, "info": {"status": "OnGoing"}}}))
+    c = site.create_app(lib, tmp_path / "veri").test_client()
+    login(c)
+    html = c.get("/kitaplar").get_data(as_text=True)
+    assert html.count('class="done-badge"') == 1  # yalnız yazarın bitirdiği (çevirimiz yarım olsa da)
+    assert 'class="done-badge"' in c.get("/kitap/ornek-suren").get_data(as_text=True)

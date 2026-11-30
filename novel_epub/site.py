@@ -646,6 +646,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
             s_ = src.get(b["slug"], {})
             b["src_score"], b["src_count"], b["src_site"] = s_.get("score"), s_.get("count", 0), s_.get("site", "")
             b["info"] = s_.get("info", {})
+            b["work_done"] = (b["info"].get("status") or "").strip().lower() in ("completed", "complete", "finished")
             b["synopsis"] = synopses.text(b["slug"], b["description"])
             # Birleşik puan: kaynak puanı SOURCE_WEIGHT oy gibi, buradaki her oy bir oy.
             w = SOURCE_WEIGHT if b["src_score"] else 0

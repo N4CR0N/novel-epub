@@ -4,6 +4,7 @@
     <span class="cover">
       <img src="{{ url_for('cover', slug=b.slug) }}" alt="" loading="lazy" width="200" height="300">
       <span class="seal{% if b.pct == 100 %} seal-full{% endif %}" aria-label="Yüzde {{ b.pct }} çevrildi">{{ b|pct }}</span>
+      {% if b.work_done %}<span class="done-badge" title="Yazar kitabı bitirdi">Tamamlandı</span>{% endif %}
       {% if b.day %}<span class="fresh">+{{ b.day|num }}</span>{% endif %}
     </span>
     <span class="book-title">{{ b.title }}</span>
