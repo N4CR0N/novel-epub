@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Kitaplar | Kitaplık{% endblock %}
+{% block main %}
+<div class="browse">
+  <details class="filters" open>
+    <summary>Süzgeçler{% set n = genres|length + (1 if status else 0) + (1 if origin else 0) %}{% if n %} ({{ n }} seçili){% endif %}</summary>
+    <form method="get" class="filter-search">
+      <input type="search" name="q" value="{{ q }}" placeholder="Kitap ya da yazar" aria-label="Kitap ya da yazar ara">
+      {% for g in genres %}<input type="hidden" name="tur" value="{{ g }}">{% endfor %}
+      {% if status %}<input type="hidden" name="durum" value="{{ status }}">{% endif %}
+      {% if origin %}<input type="hidden" name="koken" value="{{ origin }}">{% endif %}
+      <input type="hidden" name="sira" value="{{ sort }}">
+    </form>
+
+    <h2 class="filter-title">Çeviri durumu</h2>
+    <ul class="filter-list">
+      <li><a href="{{ link(durum='') }}"{% if not status %} aria-current="true"{% endif %}>Hepsi <span class="muted">{{ total }}</span></a></li>
+      {% for k, name in STATUS_NAMES.items() %}{% if status_count[k] %}
+      <li><a href="{{ link(durum=k) }}"{% if status == k %} aria-current="true"{% endif %}>{{ name }} <span class="muted">{{ status_count[k] }}</span></a></li>
+      {% endif %}{% endfor %}
+    </ul>
+
+    <h2 class="filter-title">Köken</h2>
+    <ul class="filter-list">
+      <li><a href="{{ link(koken='') }}"{% if not origin %} aria-current="true"{% endif %}>Hepsi</a></li>
+      {% for k, name in ORIGINS.items() %}{% if origin_count[k] %}
+      <li><a href="{{ link(koken=k) }}"{% if origin == k %} aria-current="true"{% endif %}>{{ name }} <span class="muted">{{ origin_count[k] }}</span></a></li>
+      {% endif %}{% endfor %}
+    </ul>
+
+    <h2 class="filter-title">Türler</h2>
+    <p class="small muted">Birden çok seçersen hepsini taşıyan kitaplar kalır.</p>
+    <ul class="chips">
+      {% for g in all_genres %}
+      {% set on = g in genres %}
+      <li><a class="chip{% if on %} on{% endif %}" aria-pressed="{{ 'true' if on else 'false' }}"
+             href="{{ link(tur=(genres|reject('equalto', g)|list) if on else (genres + [g])) }}">{{ g }} <span class="muted">{{ genre_count[g] }}</span></a></li>
+      {% endfor %}
+    </ul>
+    {% if genres or status or origin or q %}<p><a class="small" href="{{ url_for('browse', sira=sort) }}">Süzgeçleri temizle</a></p>{% endif %}
+  </details>
+
+  <section class="results">
+    <div class="results-head">
+      <h1>{% if q %}"{{ q }}" için {% endif %}{{ books|length }} kitap</h1>
+      <label class="sort">Sırala
+        <select data-sort-select>
+          {% for k, name in SORTS.items() %}<option value="{{ link(sira=k) }}"{% if sort == k %} selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    {% if genres %}<p class="small muted">Seçili türler: {{ genres|join(', ') }}</p>{% endif %}
+    {% if books %}
+    <ul class="shelf">
+      {% for b in books %}{% with at=(mine.get(b.slug) or {}).get('chapter') %}{% include "_card.html" %}{% endwith %}{% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">Bu süzgeçlere uyan kitap yok. Bir türü kaldırmayı ya da durumu "Hepsi" yapmayı dene.</p>
+    {% endif %}
+  </section>
+</div>
+<script src="{{ url_for('static', filename='browse.js') }}"></script>
+{% endblock %}

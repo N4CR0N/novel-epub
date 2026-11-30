@@ -11,8 +11,9 @@ def _book(root, slug, title, total, translated, active=True):
     d = root / slug
     (d / "ceviri").mkdir(parents=True)
     chapters = [{"index": i, "title": f"Chapter {i}: Lorem", "url": f"u/{i}"} for i in range(1, total + 1)]
+    genres = {"ornek-tamam": "Action, Romance", "ornek-suren": "Action, Xianxia", "ornek-sirada": "Comedy"}.get(slug, "")
     (d / "kitap.json").write_text(json.dumps({"url": f"https://ornek.test/{slug}", "title": title, "author": "Ipsum",
-                                              "chapters": chapters, "description": "Lorem ipsum."}))
+                                              "chapters": chapters, "description": "Lorem ipsum.", "genres": genres}))
     for i in range(1, translated + 1):
         (d / "ceviri" / f"{i:05d}.json").write_text(json.dumps(
             {"index": i, "title": f"Bölüm {i}: Lorem", "url": "", "paragraphs": [f"Lorem paragraf {i}.", "Dolor."]}))
@@ -53,7 +54,7 @@ def test_home_shows_progress_percent_and_status(client):
     login(client)
     html = client.get("/").get_data(as_text=True)
     assert "%40" in html and "%100" in html  # 4/10 ve 3/3
-    assert "Şu an çevriliyor" in html and "Tamamlandı" in html
+    assert "Çevriliyor" in html and "Çevirisi tamamlandı" in html and "Son güncellenenler" in html
     assert "Sırada bekleyenler" in html and "Sıradaki Kitap" in html
     assert html.index("Süren Kitap") < html.index("Tamam Kitap")  # süren üstte
 
@@ -120,3 +121,36 @@ def test_cached_cover_served_with_relative_data_dir(tmp_path, monkeypatch):
     login(c)
     r = c.get("/kapak/ornek-suren")
     assert r.status_code == 200 and r.mimetype == "image/jpeg"
+
+
+def test_browse_filters_by_status_genre_origin_and_sorts(client):
+    login(client)
+    html = client.get("/kitaplar?durum=tamam").get_data(as_text=True)
+    assert "1 kitap" in html and "Tamam Kitap" in html and "Süren Kitap" not in html.split("results")[1]
+    html = client.get("/kitaplar?tur=Aksiyon&tur=Romantik").get_data(as_text=True)
+    assert "1 kitap" in html and "Tamam Kitap" in html
+    html = client.get("/kitaplar?koken=cin").get_data(as_text=True)  # Xianxia türünden Çin romanı
+    assert "1 kitap" in html and "Süren Kitap" in html
+    html = client.get("/kitaplar?sira=bolum").get_data(as_text=True)
+    assert html.index("Süren Kitap") < html.index("Sıradaki Kitap") < html.index("Tamam Kitap")
+    html = client.get("/kitaplar?q=s%C3%BCren").get_data(as_text=True)
+    assert "1 kitap" in html and "Süren Kitap" in html
+
+
+def test_reading_list_toggle_and_my_list_page(client):
+    login(client)
+    assert client.post("/api/liste", json={"kitap": "ornek-tamam"}).get_json() == {"listed": True}
+    client.post("/api/ilerleme", json={"kitap": "ornek-suren", "bolum": 3, "konum": 0.2})
+    html = client.get("/listem").get_data(as_text=True)
+    assert "Okuyacaklarım" in html and "Tamam Kitap" in html and "Bölüm 3 / 10" in html
+    assert "Listemde" in client.get("/kitap/ornek-tamam").get_data(as_text=True)
+    assert client.post("/api/liste", json={"kitap": "ornek-tamam"}).get_json() == {"listed": False}
+
+
+def test_genre_names_and_origin_guess():
+    assert site.genres_of({"genres": "Action, Martial Arts, Sci-fi, Weird"}) == ["Aksiyon", "Dövüş Sanatları",
+                                                                              "Bilim Kurgu", "Weird"]
+    assert site.origin_of({"author": "Gu Zhen Ren, 蛊真人"}) == "cin"
+    assert site.origin_of({"source": "syosetu"}) == "japon"
+    assert site.origin_of({"author": "싱숑"}) == "kore"
+    assert site.origin_of({"author": "Someone", "genres": "Fantasy"}) == ""

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Listem | Kitaplık{% endblock %}
+{% block main %}
+<section class="block first">
+  <h1>Listem</h1>
+  <h2>Okuduğun kitaplar</h2>
+  {% if history %}
+  <ul class="continue">
+    {% for b in history %}
+    <li>
+      <a class="continue-card" href="{{ url_for('read', slug=b.slug, index=b.at) }}">
+        <img src="{{ url_for('cover', slug=b.slug) }}" alt="" loading="lazy" width="54" height="81">
+        <span><strong>{{ b.title }}</strong>
+          <span class="muted">Bölüm {{ b.at }} / {{ b.total|num }}, {{ ago(b.t) }}</span>
+          <span class="bar thin"><span style="width: {{ ((b.at / b.total * 100) if b.total else 0)|round|int }}%"></span></span></span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">Henüz bir kitap okumadın. <a href="{{ url_for('browse') }}">Kitaplara göz at</a>.</p>
+  {% endif %}
+</section>
+
+<section class="block">
+  <h2>Okuyacaklarım</h2>
+  {% if saved %}
+  <ul class="shelf">
+    {% for b in saved %}{% with at=None %}{% include "_card.html" %}{% endwith %}{% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">Kitap sayfalarındaki "Listeme ekle" düğmesiyle buraya kitap ekleyebilirsin.</p>
+  {% endif %}
+</section>
+{% endblock %}

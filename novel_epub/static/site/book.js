@@ -1,4 +1,17 @@
-// Kitap sayfası: bölüm arama (numara ya da başlık).
+// Kitap sayfası: listeme ekle düğmesi, bölüm arama (numara ya da başlık).
+(function () {
+  var t = document.querySelector("[data-list-toggle]");
+  if (t) t.addEventListener("click", function () {
+    fetch(t.dataset.url, {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kitap: t.dataset.book })
+    }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      if (!d) return;
+      t.setAttribute("aria-pressed", String(d.listed));
+      t.textContent = d.listed ? "Listemde" : "Listeme ekle";
+    });
+  });
+})();
 (function () {
   var box = document.querySelector(".chapters");
   if (!box) return;
@@ -8,7 +21,7 @@
   var pages = box.querySelector(".pages");
   var timer = null;
   var sel = box.querySelector(".page-select");
-  if (sel) sel.addEventListener("change", function () { location.search = "?s=" + sel.value; });
+  if (sel) sel.addEventListener("change", function () { location.search = "?s=" + sel.value + (sel.dataset.extra || ""); });
 
   function show(results) {
     out.textContent = "";

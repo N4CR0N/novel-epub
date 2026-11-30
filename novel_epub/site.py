@@ -25,6 +25,46 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from .cleaner import clean_output_paragraphs
 
+GENRES_TR = {
+    "action": "Aksiyon", "adventure": "Macera", "fantasy": "Fantastik", "drama": "Dram", "martial arts": "Dövüş Sanatları",
+    "xuanhuan": "Xuanhuan", "xianxia": "Xianxia", "wuxia": "Wuxia", "comedy": "Komedi", "mystery": "Gizem",
+    "psychological": "Psikolojik", "sci-fi": "Bilim Kurgu", "harem": "Harem", "supernatural": "Doğaüstü",
+    "tragedy": "Trajedi", "seinen": "Seinen", "romance": "Romantik", "mature": "Yetişkin", "adult": "Yetişkin",
+    "shounen": "Shounen", "historical": "Tarihi", "system": "Sistem", "yaoi": "Yaoi", "mecha": "Mecha",
+    "school life": "Okul", "shounen ai": "Shounen Ai", "reincarnation": "Reenkarnasyon", "game": "Oyun",
+    "slice of life": "Gündelik Yaşam", "sports": "Spor", "horror": "Korku", "josei": "Josei", "shoujo": "Shoujo",
+    "isekai": "Isekai", "military": "Askeri", "magic": "Büyü", "urban": "Şehir", "romantic": "Romantik",
+}
+ORIGINS = {"cin": "Çin", "kore": "Kore", "japon": "Japon"}
+SORTS = {"guncel": "Son güncellenen", "oran": "Çeviri oranı", "bolum": "Bölüm sayısı", "ad": "Ada göre (A-Z)",
+         "yeni": "Kitaplığa yeni eklenen"}
+STATUS_NAMES = {"suruyor": "Çevriliyor", "tamam": "Çevirisi tamamlandı", "yarim": "Sırası gelince sürecek",
+                "sirada": "Sırada"}
+
+
+def genres_of(meta: dict) -> list[str]:
+    seen, out = set(), []
+    for g in re.split(r"[,/|]", meta.get("genres") or ""):
+        g = g.strip()
+        tr = GENRES_TR.get(g.lower(), g)
+        if g and tr not in seen:
+            seen.add(tr)
+            out.append(tr)
+    return out
+
+
+def origin_of(meta: dict) -> str:
+    """Kökeni yazar adından, siteden ve türlerden tahmin eder (bilinmiyorsa boş)."""
+    src, author, genres = meta.get("source") or "", meta.get("author") or "", (meta.get("genres") or "").lower()
+    if src in ("syosetu", "kakuyomu") or re.search(r"[぀-ヿ]", author):
+        return "japon"
+    if re.search(r"[가-힯]", author) or "korean" in genres or "manhwa" in genres:
+        return "kore"
+    if src in ("piaotia", "ixdzs") or re.search(r"[㐀-鿿]", author) or re.search(r"xianxia|xuanhuan|wuxia", genres):
+        return "cin"
+    return ""
+
+
 ACTIVE_SECONDS = 45 * 60  # son çeviri bu kadar yeniyse kitap "çevriliyor"
 PAGE = 100  # kitap sayfasında bir sayfadaki bölüm sayısı
 
@@ -112,10 +152,15 @@ class Library:
                 status = "sirada"
             key = _url_key(m.get("url", ""))
             order = next((i for i, q in enumerate(queue) if q == key or key.startswith(q) or q.startswith(key)), 10_000)
+            try:
+                added = (self.root / slug / "kitap.json").stat().st_ctime
+            except OSError:
+                added = 0.0
             out.append({"slug": slug, "title": m.get("title") or slug, "author": m.get("author") or "",
-                        "genres": m.get("genres") or "", "description": m.get("description") or "",
+                        "genres": m.get("genres") or "", "genre_list": genres_of(m), "origin": origin_of(m),
+                        "description": m.get("description") or "",
                         "cover_url": m.get("cover_url") or "", "total": total, "done": done, "pct": pct,
-                        "status": status, "last": last, "order": order})
+                        "status": status, "last": last, "order": order, "added": added})
         rank = {"suruyor": 0, "yarim": 1, "tamam": 2, "sirada": 3}
         out.sort(key=lambda b: (rank[b["status"]], b["order"], b["title"].lower()))
         self._books = (now, out)
@@ -150,6 +195,35 @@ class Library:
             for i in [i for i in cache if i not in seen]:
                 cache.pop(i)
             return {i: t for i, (_, t) in cache.items()}
+
+    def recent(self, limit: int = 12) -> list[dict]:
+        """Kitap başına en son çevrilen bölüm ve son 24 saatte (o kitabın son eklemesine göre) eklenen bölüm sayısı."""
+        now = time.time()
+        if getattr(self, "_recent", None) and now - self._recent[0] < 30:
+            return self._recent[1][:limit]
+        rows = []
+        for b in self.books():
+            if not b["done"]:
+                continue
+            files = []
+            try:
+                with os.scandir(self.root / b["slug"] / "ceviri") as it:
+                    files = [(e.stat().st_mtime, e.name) for e in it
+                             if e.name.endswith(".json") and e.name[:-5].isdigit()]
+            except OSError:
+                continue
+            if not files:
+                continue
+            files.sort(reverse=True)
+            newest_t, newest = files[0]
+            day = [f for f in files if f[0] > newest_t - 86400]
+            i = int(newest[:-5])
+            first = min(int(n[:-5]) for _, n in day)
+            rows.append({"slug": b["slug"], "book": b["title"], "index": i, "title": self.titles(b["slug"]).get(i, ""),
+                         "t": newest_t, "count": len(day), "first": first, "status": b["status"]})
+        rows.sort(key=lambda r: -r["t"])
+        self._recent = (now, rows)
+        return rows[:limit]
 
     def chapter(self, slug: str, index: int) -> dict | None:
         p = self.root / slug / "ceviri" / f"{index:05d}.json"
@@ -206,6 +280,54 @@ class Progress:
             _write_json(self.path, d)
 
 
+class Shelf:
+    """Kullanıcının okuma listesi (eklediği kitaplar)."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self._lock = threading.Lock()
+
+    def get(self, user: str) -> list[str]:
+        try:
+            return json.loads(self.path.read_text("utf-8")).get(user, [])
+        except (OSError, ValueError):
+            return []
+
+    def toggle(self, user: str, slug: str) -> bool:
+        with self._lock:
+            try:
+                d = json.loads(self.path.read_text("utf-8"))
+            except (OSError, ValueError):
+                d = {}
+            mine = d.setdefault(user, [])
+            on = slug not in mine
+            if on:
+                mine.insert(0, slug)
+            else:
+                mine.remove(slug)
+            _write_json(self.path, d)
+            return on
+
+
+def browse_books(books: list[dict], status: str = "", genres: list[str] | None = None, origin: str = "",
+                 sort: str = "guncel", q: str = "") -> list[dict]:
+    """Keşfet sayfası süzgeci: durum, türler (hepsi), köken, arama; sıralama."""
+    out = list(books)
+    if status in STATUS_NAMES:
+        out = [b for b in out if b["status"] == status]
+    for g in genres or []:
+        out = [b for b in out if g in b["genre_list"]]
+    if origin in ORIGINS:
+        out = [b for b in out if b["origin"] == origin]
+    if q:
+        ql = q.lower()
+        out = [b for b in out if ql in b["title"].lower() or ql in b["author"].lower()]
+    keys = {"guncel": lambda b: -b["last"], "oran": lambda b: (-b["pct"], -b["done"]),
+            "bolum": lambda b: -b["total"], "ad": lambda b: b["title"].lower(), "yeni": lambda b: -b["added"]}
+    out.sort(key=keys.get(sort, keys["guncel"]))
+    return out
+
+
 class PrefixMiddleware:
     """Site bir alt yolda yayımlanınca (/kitap) Flask'a doğru SCRIPT_NAME verir."""
 
@@ -252,6 +374,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     lib = Library(Path(library).resolve(), queue_file)
     users = Users(data / "kullanicilar.json")
     progress = Progress(data / "ilerleme.json")
+    shelf_store = Shelf(data / "liste.json")
     covers = data / "kapak"
     fails: dict[str, list[float]] = {}
     cover_lock = threading.Lock()
@@ -259,6 +382,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     app.jinja_env.filters["num"] = lambda n: f"{int(n or 0):,}".replace(",", ".")
     # Listede numara ayrı sütunda: başlıktaki "Bölüm 12:" tekrarını at.
     app.jinja_env.filters["short"] = lambda t: re.sub(r"^\s*(Bölüm|Chapter)\s*\d+\s*[:.\-–—]?\s*", "", t or "") or t
+    app.jinja_env.globals.update(STATUS_NAMES=STATUS_NAMES, ORIGINS=ORIGINS, SORTS=SORTS)
     app.jinja_env.filters["pct"] = lambda b: "<%1" if b["done"] and not b["pct"] else f"%{b['pct']}"
 
     @app.after_request
@@ -335,8 +459,59 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         total_done = sum(b["done"] for b in books)
         total_all = sum(b["total"] for b in books)
         active = [b for b in books if b["status"] == "suruyor"]
+        finished = sorted([b for b in books if b["status"] == "tamam"], key=lambda b: -b["last"])
+        genre_count: dict[str, int] = {}
+        for b in shelf:
+            for g in b["genre_list"]:
+                genre_count[g] = genre_count.get(g, 0) + 1
+        top_genres = sorted(genre_count, key=lambda g: (-genre_count[g], g))[:14]
         return render_template("home.html", shelf=shelf, waiting=waiting, cont=cont[:4], active=active,
-                               total_done=total_done, total_all=total_all, user=session["user"])
+                               finished=finished[:12], recent=lib.recent(8), top_genres=top_genres,
+                               ongoing=[b for b in shelf if b["status"] in ("suruyor", "yarim")],
+                               genre_count=genre_count, total_done=total_done, total_all=total_all,
+                               user=session["user"], nav="home")
+
+    @app.get("/kitaplar")
+    def browse():
+        books = lib.books()
+        args = request.args
+        genres = [g for g in args.getlist("tur") if g]
+        status, origin = args.get("durum", ""), args.get("koken", "")
+        sort, q = args.get("sira", "guncel"), (args.get("q") or "").strip()
+        found = browse_books(books, status, genres, origin, sort, q)
+        all_genres: dict[str, int] = {}
+        for b in books:
+            for g in b["genre_list"]:
+                all_genres[g] = all_genres.get(g, 0) + 1
+        status_count = {k: sum(1 for b in books if b["status"] == k) for k in STATUS_NAMES}
+        origin_count = {k: sum(1 for b in books if b["origin"] == k) for k in ORIGINS}
+
+        def link(**change):
+            params = {"durum": status, "koken": origin, "sira": sort, "q": q, "tur": genres}
+            params.update(change)
+            return url_for("browse", **{k: v for k, v in params.items() if v})
+
+        return render_template("browse.html", books=found, total=len(books), genres=genres, status=status,
+                               origin=origin, sort=sort, q=q, nav="browse", link=link,
+                               all_genres=sorted(all_genres, key=lambda g: (-all_genres[g], g)),
+                               genre_count=all_genres, status_count=status_count, origin_count=origin_count,
+                               mine=progress.get(session["user"]), listed=set(shelf_store.get(session["user"])))
+
+    @app.get("/listem")
+    def my_list():
+        books = {b["slug"]: b for b in lib.books()}
+        mine = progress.get(session["user"])
+        history = sorted(({**books[k], "at": v["chapter"], "t": v["t"]} for k, v in mine.items() if k in books),
+                         key=lambda b: -b["t"])
+        saved = [books[k] for k in shelf_store.get(session["user"]) if k in books]
+        return render_template("list.html", history=history, saved=saved, nav="list")
+
+    @app.post("/api/liste")
+    def toggle_list():
+        slug = str((request.get_json(silent=True) or {}).get("kitap") or "")
+        if not lib.book(slug):
+            abort(400)
+        return jsonify(listed=shelf_store.toggle(session["user"], slug))
 
     @app.get("/kitap/<slug>")
     def book(slug: str):
@@ -349,12 +524,18 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
                      "ready": c.get("index") in titles} for c in (m.get("chapters") or [])]
         pages = max(1, (len(chapters) + PAGE - 1) // PAGE)
         mine = progress.get(session["user"]).get(slug)
-        default_page = ((mine["chapter"] - 1) // PAGE + 1) if mine else 1
-        page = min(max(1, request.args.get("s", default_page, type=int)), pages)
         first_ready = min(titles) if titles else None
+        desc = request.args.get("ters") == "1"
+        if desc:
+            chapters.reverse()
+        at = next((k for k, c in enumerate(chapters) if mine and c["index"] == mine["chapter"]), 0)
+        page = min(max(1, request.args.get("s", at // PAGE + 1, type=int)), pages)
+        labels = [f"{chapters[(p - 1) * PAGE]['index']}–{chapters[min(p * PAGE, len(chapters)) - 1]['index']}"
+                  for p in range(1, pages + 1)] if chapters else []
         return render_template("book.html", b=b, chapters=chapters[(page - 1) * PAGE: page * PAGE], page=page,
-                               pages=pages, page_size=PAGE, mine=mine, first_ready=first_ready,
-                               newest=sorted(titles)[-1] if titles else None)
+                               pages=pages, page_size=PAGE, mine=mine, first_ready=first_ready, desc=desc, labels=labels,
+                               newest=sorted(titles)[-1] if titles else None,
+                               listed=slug in shelf_store.get(session["user"]), nav="browse")
 
     @app.get("/kitap/<slug>/<int:index>")
     def read(slug: str, index: int):
@@ -367,7 +548,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         next_i = min((i for i in titles if i > index), default=None)
         mine = progress.get(session["user"]).get(slug)
         pos = mine["pos"] if mine and mine.get("chapter") == index else 0
-        return render_template("read.html", b=b, ch=ch, prev_i=prev_i, next_i=next_i, pos=pos)
+        return render_template("read.html", b=b, ch=ch, prev_i=prev_i, next_i=next_i, pos=pos, last_i=max(titles))
 
     @app.post("/api/ilerleme")
     def save_progress():

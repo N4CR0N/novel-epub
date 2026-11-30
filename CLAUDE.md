@@ -13,7 +13,7 @@ Depo herkese açık (MIT lisansı): gizli bilgi, kişisel bilgi, sunucu adresi a
 - `gelistir.bat` (Windows): .venv kurar, uygulamayı **kaynak koddan** pencerede açar. Kod değişince pencereyi kapat-aç.
 - Elle: `python -m venv .venv && .venv\Scripts\pip install -r requirements.txt pywebview pytest`, sonra
   `.venv\Scripts\python uygulama.py` (pencere) ya da `python -m novel_epub` (tarayıcıda, 127.0.0.1:5000).
-- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 131 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
+- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 134 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
 - Veri klasörü: exe/kaynak klasöründe `kutuphane/` varsa orası; yoksa `Belgeler\Novel EPUB` (eski sürüm) varsa o, yoksa
   `Belgeler\WebNovel Downloader & Translator` (`NOVEL_EPUB_HOME` ile değişir).
   İçinde: `kutuphane/<kaynak>-<kitap>/` (ham/, ceviri[-dil]/, ceviri_eski/, sozluk[-dil].json, hafiza[-dil].json,
@@ -133,6 +133,9 @@ Aynı kitaba ikinci iş açılmaz (409 + süren işin id'si; `pipeline._ACTIVE_B
   sunucuda `site-veri/ilerleme.json`). **Herkese açık yapılmaz** (telifli eserlerin çevirisi; kullanıcı istedi, reddedildi):
   her sayfa giriş ister, robots.txt + X-Robots-Tag noindex, CSP, giriş denemesi sınırı (IP başına 15 dk'da 8). Kullanıcı:
   `python -m novel_epub.site kullanici-ekle <ad>`; çalıştırma `... calistir --onek /kitap --guvenli --sira kitaplar.txt`.
+  Keşfet `/kitaplar` (çeviri durumu, köken tahmini `origin_of`, türler `GENRES_TR` Türkçe adlarla, çoklu seçim VE;
+  sıralama güncel/oran/bölüm/ad/yeni; arama), `/listem` (okunanlar + `site-veri/liste.json` okuyacaklarım), ana sayfada
+  son güncellenenler (kitap başına son bölüm + 24 saatte eklenen), türler, çevirisi sürenler/tamamlananlar.
   Kapaklar ilk istekte `site-veri/kapak/`'a indirilir, yoksa SVG yer tutucu.
   Sunucuda `novel-site.service` (127.0.0.1:8095, `--onek /kitap`), Cloudflare tüneline yalnız `/kitap` yolu kuralı eklendi (yedek: `/etc/cloudflared/config.yml.bak-kitap-*`); kullanıcı `said`.
 
