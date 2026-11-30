@@ -1305,7 +1305,9 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         if not 0 <= start < len(texts):
             abort(404)
         used = vid
-        end, text = chunk(texts, start, voice.chunk_size(vid))
+        # ilk parça kısa tutulur (doğal seste uzun parça yarım dakika bekletir); sonrakiler okunurken hazırlanır
+        size = min(voice.chunk_size(vid), 350) if request.args.get("ilk") else voice.chunk_size(vid)
+        end, text = chunk(texts, start, size)
         try:
             mp3 = voice.audio(vid, text)
         except QuotaError:

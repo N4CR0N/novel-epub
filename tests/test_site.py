@@ -523,6 +523,7 @@ def test_server_voices_read_chapter_in_chunks_and_fall_back_when_quota_ends(tmp_
     r = c.get("/api/ses/ornek-suren/2/1?ses=gemini-kore")  # kota doldu: sınırsız sese düşer, tek paragraf
     assert r.headers["X-Ses"] == "piper-fettah" and r.headers["X-Son"] == "1"
     assert c.get("/api/ses/ornek-suren/2/9?ses=gemini-kore").status_code == 404
+    assert c.get("/api/ses/ornek-suren/2/3?ses=piper-fettah&ilk=1").headers["X-Son"] == "3"
     assert c.get("/api/ses/ornek-suren/2/0?ses=yok").status_code == 404
     assert "media-src 'self' blob:" in r.headers["Content-Security-Policy"]
 

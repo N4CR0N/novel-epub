@@ -308,10 +308,10 @@
     if (paras[a]) paras[a].scrollIntoView({ block: "center", behavior: "smooth" });
   }
   function stop() { token++; if (synth) synth.cancel(); audio.pause(); }
-  function fetchChunk(vid, start) {
+  function fetchChunk(vid, start, first) {
     var key = vid + ":" + start;
     if (!pre[key]) {
-      pre[key] = fetch(art.dataset.ses + "/" + start + "?ses=" + encodeURIComponent(vid), { credentials: "same-origin" })
+      pre[key] = fetch(art.dataset.ses + "/" + start + "?ses=" + encodeURIComponent(vid) + (first ? "&ilk=1" : ""), { credentials: "same-origin" })
         .then(function (r) {
           if (!r.ok) throw new Error("HTTP " + r.status);
           var end = Number(r.headers.get("X-Son")), used = r.headers.get("X-Ses");
@@ -331,10 +331,11 @@
   function speakServer(i, mine) {
     var vid = voiceSel.value.slice(4);
     mark(i);
-    msg.hidden = true;
-    fetchChunk(vid, i).then(function (c) {
+    if (!pre[vid + ":" + i]) { msg.hidden = false; msg.textContent = "Ses hazırlanıyor…"; }
+    fetchChunk(vid, i, !pre[vid + ":" + i]).then(function (c) {
       if (mine !== token) return;
       current = c;
+      msg.hidden = true;
       mark(c.start, c.end);
       if (c.used && c.used !== vid) {
         msg.hidden = false;
