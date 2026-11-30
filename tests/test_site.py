@@ -488,3 +488,48 @@ def test_parse_info_more_books_and_year():
     assert info["more"] == ["Lorem A", "Lorem B"] and info["updated_year"] <= 2022
     nf = '<h4>More From Author</h4></div> <div class="row"><h3> <a href="/x.html" title="Lorem X">Lorem X</a> </h3></div><div class="list list-side">'
     assert site.parse_info(nf)["more"] == ["Lorem X"]
+
+
+def test_server_voices_read_chapter_in_chunks_and_fall_back_when_quota_ends(tmp_path):
+    from novel_epub import tts
+
+    lib = tmp_path / "kutuphane"
+    _book(lib, "ornek-suren", "Süren Kitap", 10, 4)
+    site.Users(tmp_path / "veri" / "kullanicilar.json").add("okur", "gizli-sifre")
+    said = []
+
+    class FakeSpeech:
+        def available(self):
+            return [{"id": "gemini-kore", "label": "Kore", "kind": "gemini", "ok": True},
+                    {"id": "piper-fettah", "label": "Fettah", "kind": "piper", "ok": True}]
+
+        def chunk_size(self, voice):
+            return tts.CHUNK[tts.VOICES[voice][0]]
+
+        def audio(self, voice, text):
+            said.append((voice, text))
+            if voice == "gemini-kore" and len(said) > 1:
+                raise tts.QuotaError("doldu")
+            return b"ID3fake"
+
+    c = site.create_app(lib, tmp_path / "veri", speech=FakeSpeech()).test_client()
+    c.post("/giris", data={"ad": "okur", "sifre": "gizli-sifre"})
+    assert [v["id"] for v in c.get("/api/sesler").get_json()] == ["gemini-kore", "piper-fettah"]
+    html = c.get("/kitap/ornek-suren/2").get_data(as_text=True)
+    assert 'data-ses="/api/ses/ornek-suren/2"' in html
+    r = c.get("/api/ses/ornek-suren/2/0?ses=gemini-kore")
+    assert r.mimetype == "audio/mpeg" and r.headers["X-Ses"] == "gemini-kore" and r.headers["X-Son"] == "2"
+    assert said[0][1].startswith("Bölüm 2") and "Dolor." in said[0][1]  # başlık + iki paragraf tek parçada
+    r = c.get("/api/ses/ornek-suren/2/1?ses=gemini-kore")  # kota doldu: sınırsız sese düşer, tek paragraf
+    assert r.headers["X-Ses"] == "piper-fettah" and r.headers["X-Son"] == "1"
+    assert c.get("/api/ses/ornek-suren/2/9?ses=gemini-kore").status_code == 404
+    assert c.get("/api/ses/ornek-suren/2/0?ses=yok").status_code == 404
+    assert "media-src 'self' blob:" in r.headers["Content-Security-Policy"]
+
+
+def test_chunking_keeps_whole_paragraphs():
+    from novel_epub.tts import chunk
+
+    texts = ["a" * 500, "b" * 500, "c" * 500, "d"]
+    assert chunk(texts, 0, 1100) == (1, "a" * 500 + "\n\n" + "b" * 500)
+    assert chunk(texts, 0, 1)[0] == 0 and chunk(texts, 3, 1400) == (3, "d")

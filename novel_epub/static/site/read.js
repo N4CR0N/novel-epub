@@ -230,23 +230,25 @@
   });
 })();
 
-// Sesli okuma: tarayıcının Türkçe sesiyle paragraf paragraf; okunan paragraf işaretlenir ve ortalanır.
+// Sesli okuma: sunucu sesleri (Gemini: en doğal, kadın/erkek; Piper: sınırsız) ya da cihazın Türkçe sesi; paragraf
+// paragraf (sunucu sesinde birkaç paragraflık parça), okunan yer işaretlenir ve ortalanır, sıradaki parça önceden hazırlanır.
 (function () {
   var synth = window.speechSynthesis, art = document.querySelector(".chapter");
   var open = document.querySelector("[data-tts-open]"), bar = document.querySelector("[data-tts]");
-  if (!synth || !art || !open || !bar) return;
+  if (!art || !open || !bar) return;
   open.hidden = false;
   var ayar = window.kitaplikAyar, st = ayar.get();
   var paras = Array.prototype.slice.call(art.querySelectorAll("h1, p"));
   var play = bar.querySelector("[data-tts-play]"), rateSel = bar.querySelector("[data-tts-rate]");
   var voiceSel = bar.querySelector("[data-tts-voice]"), auto = bar.querySelector("[data-tts-auto]");
   var msg = bar.querySelector("[data-tts-msg]"), pitchSel = bar.querySelector("[data-tts-pitch]");
-  var idx = 0, playing = false, token = 0;
+  var pitchWrap = bar.querySelector("[data-tts-pitch-wrap]");
+  var idx = 0, playing = false, token = 0, server = [], audio = new Audio(), pre = {}, current = null;
   if (st.ttsRate) rateSel.value = st.ttsRate;
   if (st.ttsPitch) pitchSel.value = st.ttsPitch;
   if (st.ttsAuto === false) auto.checked = false;
 
-  // En doğal sesler önce: Edge'in "Natural/Online" sesleri (Emel, Ahmet), Google'ın ağ sesleri, Apple'ın "Gelişmiş" sesleri.
+  // Cihaz sesleri: en doğal olanlar önce (Edge Natural, Google ağ sesleri, Apple Gelişmiş).
   function quality(v) {
     var n = v.name;
     if (/natural|neural/i.test(n)) return 4;
@@ -255,45 +257,105 @@
     return 1;
   }
   var LABEL = { 4: "doğal", 3: "yüksek kalite", 2: "iyi", 1: "cihaz" };
+  function group(label) { var g = document.createElement("optgroup"); g.label = label; voiceSel.appendChild(g); return g; }
+  function option(g, value, text) { var o = document.createElement("option"); o.value = value; o.textContent = text; g.appendChild(o); }
   function voices() {
-    var all = synth.getVoices(), tr = all.filter(function (v) { return /^tr/i.test(v.lang); });
-    var list = (tr.length ? tr : all).slice().sort(function (a, b) { return quality(b) - quality(a) || a.name.localeCompare(b.name); });
+    var all = synth ? synth.getVoices() : [], tr = all.filter(function (v) { return /^tr/i.test(v.lang); });
+    var list = tr.slice().sort(function (a, b) { return quality(b) - quality(a) || a.name.localeCompare(b.name); });
+    var keep = voiceSel.value;
     voiceSel.textContent = "";
-    list.forEach(function (v) {
-      var o = document.createElement("option");
-      o.value = v.name;
-      o.textContent = v.name.replace(/^(Microsoft|Google|Apple)\s+/, "").replace(/\s*-\s*Turkish.*$/i, "").replace(/\s*\(.*?\)/, "")
-        + " · " + LABEL[quality(v)];
-      voiceSel.appendChild(o);
-    });
-    if (st.ttsVoice && list.some(function (v) { return v.name === st.ttsVoice; })) voiceSel.value = st.ttsVoice;
-    var best = list.length ? quality(list[0]) : 0;
-    msg.hidden = tr.length && best >= 3;
-    if (!tr.length) msg.textContent = "Bu cihazda Türkçe ses yok. " + HINT;
-    else if (best < 3) msg.textContent = "Daha doğal ses için: " + HINT;
-  }
-  var HINT = /Edg\//.test(navigator.userAgent) ? "Edge'de Emel ya da Ahmet (Natural) seçili olmalı."
-    : /Android/i.test(navigator.userAgent) ? "Ayarlar → Erişilebilirlik → Metin okuma → Google'ın konuşma hizmeti → Türkçe sesleri indir (ağ sesleri en doğalı)."
-    : /iPhone|iPad|Mac/i.test(navigator.userAgent) ? "Ayarlar → Erişilebilirlik → Seslendirilen İçerik → Sesler → Türkçe → Yelda (Gelişmiş) indir."
-    : "Windows'ta Microsoft Edge'i kullan; Emel ve Ahmet (Natural) sesleri çok daha doğaldır.";
-  voices();
-  if (synth.onvoiceschanged !== undefined) synth.onvoiceschanged = voices;
-
-  function mark(i) {
-    paras.forEach(function (p) { p.classList.remove("speaking"); });
-    if (paras[i]) {
-      paras[i].classList.add("speaking");
-      paras[i].scrollIntoView({ block: "center", behavior: "smooth" });
+    var natural = server.filter(function (v) { return v.kind === "gemini"; });
+    var free = server.filter(function (v) { return v.kind === "piper"; });
+    if (natural.length) { var g1 = group("En doğal (sunucu)"); natural.forEach(function (v) { option(g1, "srv:" + v.id, v.label.replace(/ \(en doğal\)$/, "") + (v.ok ? "" : " · bugünlük doldu")); }); }
+    if (free.length) { var g2 = group("Sınırsız (sunucu)"); free.forEach(function (v) { option(g2, "srv:" + v.id, v.label.replace(/ \(sınırsız\)$/, "")); }); }
+    if (list.length) {
+      var g3 = group("Bu cihazın sesleri");
+      list.forEach(function (v) {
+        option(g3, v.name, v.name.replace(/^(Microsoft|Google|Apple)\s+/, "").replace(/\s*-\s*Turkish.*$/i, "").replace(/\s*\(.*?\)/, "") + " · " + LABEL[quality(v)]);
+      });
     }
+    var want = st.ttsVoice || keep;
+    var has = function (val) { return Array.prototype.some.call(voiceSel.options, function (o) { return o.value === val; }); };
+    if (want && has(want)) voiceSel.value = want;
+    else if (natural.some(function (v) { return v.ok; })) voiceSel.value = "srv:" + natural.filter(function (v) { return v.ok; })[0].id;
+    else if (free.length) voiceSel.value = "srv:" + free[0].id;
+    pitchWrap.hidden = isServer();
+    if (!voiceSel.options.length) { msg.hidden = false; msg.textContent = "Bu cihazda Türkçe ses yok, sunucu sesleri de şu an alınamadı."; }
+  }
+  function isServer() { return voiceSel.value.indexOf("srv:") === 0; }
+  fetch(art.dataset.sesler, { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : []; })
+    .then(function (list) { server = list || []; voices(); }).catch(function () { voices(); });
+  voices();
+  if (synth && synth.onvoiceschanged !== undefined) synth.onvoiceschanged = voices;
+
+  // Telefonda ses yalnız dokunuşla başlar: ilk dokunuşta sessiz bir ses çalıp oynatıcının kilidini aç.
+  var unlocked = false;
+  function unlock() {
+    if (unlocked) return;
+    unlocked = true;
+    var n = 800, buf = new ArrayBuffer(44 + n * 2), dv = new DataView(buf);
+    [[0, "RIFF"], [8, "WAVE"], [12, "fmt "], [36, "data"]].forEach(function (x) { for (var k = 0; k < 4; k++) dv.setUint8(x[0] + k, x[1].charCodeAt(k)); });
+    dv.setUint32(4, 36 + n * 2, true); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, 8000, true); dv.setUint32(28, 16000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); dv.setUint32(40, n * 2, true);
+    audio.src = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+    audio.play().catch(function () { /* önemli değil */ });
+  }
+
+  function mark(a, b) {
+    paras.forEach(function (p) { p.classList.remove("speaking"); });
+    if (a < 0) return;
+    for (var i = a; i <= (b == null ? a : b) && i < paras.length; i++) paras[i].classList.add("speaking");
+    if (paras[a]) paras[a].scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  function stop() { token++; if (synth) synth.cancel(); audio.pause(); }
+  function fetchChunk(vid, start) {
+    var key = vid + ":" + start;
+    if (!pre[key]) {
+      pre[key] = fetch(art.dataset.ses + "/" + start + "?ses=" + encodeURIComponent(vid), { credentials: "same-origin" })
+        .then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          var end = Number(r.headers.get("X-Son")), used = r.headers.get("X-Ses");
+          return r.blob().then(function (b) { return { url: URL.createObjectURL(b), start: start, end: end, used: used }; });
+        });
+      pre[key].catch(function () { delete pre[key]; });
+    }
+    return pre[key];
   }
   function speak(i) {
-    token++;
+    stop();
     var mine = token;
-    synth.cancel();
     if (i >= paras.length) { finish(); return; }
     idx = Math.max(0, i);
-    mark(idx);
-    var u = new SpeechSynthesisUtterance(paras[idx].textContent);
+    if (isServer()) speakServer(idx, mine); else speakDevice(idx, mine);
+  }
+  function speakServer(i, mine) {
+    var vid = voiceSel.value.slice(4);
+    mark(i);
+    msg.hidden = true;
+    fetchChunk(vid, i).then(function (c) {
+      if (mine !== token) return;
+      current = c;
+      mark(c.start, c.end);
+      if (c.used && c.used !== vid) {
+        msg.hidden = false;
+        msg.textContent = "Doğal sesin bugünlük kotası doldu; sınırsız sesle devam ediliyor.";
+      }
+      audio.src = c.url;
+      audio.playbackRate = Number(rateSel.value) || 1;
+      audio.onended = function () { if (playing && mine === token) speak(c.end + 1); };
+      audio.play().catch(function () { setPlaying(false); msg.hidden = false; msg.textContent = "Başlatmak için ▶ düğmesine dokun."; });
+      if (c.end + 1 < paras.length) fetchChunk(vid, c.end + 1);  // sıradaki parça hazır olsun
+    }).catch(function () {
+      if (mine !== token) return;
+      msg.hidden = false;
+      msg.textContent = "Sunucu sesi şu an alınamadı; cihazın sesiyle devam ediliyor.";
+      if (synth) speakDevice(i, mine); else setPlaying(false);
+    });
+  }
+  function speakDevice(i, mine) {
+    if (!synth) { setPlaying(false); return; }
+    mark(i);
+    var u = new SpeechSynthesisUtterance(paras[i].textContent);
     u.lang = "tr-TR";
     var v = synth.getVoices().filter(function (x) { return x.name === voiceSel.value; })[0];
     if (v) u.voice = v;
@@ -330,23 +392,36 @@
   }
   function showBar() { bar.hidden = false; document.body.classList.add("tts-open"); }
   open.addEventListener("click", function () {
+    unlock();
     showBar();
     if (!playing) { setPlaying(true); speak(firstVisible()); }
   });
   play.addEventListener("click", function () {
-    if (playing) { setPlaying(false); token++; synth.cancel(); }
-    else { msg.hidden = true; setPlaying(true); speak(idx || firstVisible()); }
+    unlock();
+    if (playing) { setPlaying(false); if (isServer() && current) audio.pause(); else stop(); return; }
+    msg.hidden = true;
+    setPlaying(true);
+    if (isServer() && current && current.start === idx && audio.src === current.url && !audio.ended && audio.currentTime > 0) {
+      var mine = token;
+      audio.onended = function () { if (playing && mine === token) speak(current.end + 1); };
+      audio.play().catch(function () { speak(idx); });
+    } else speak(idx || firstVisible());
   });
-  bar.querySelector("[data-tts-prev]").addEventListener("click", function () { setPlaying(true); speak(idx - 1); });
-  bar.querySelector("[data-tts-next]").addEventListener("click", function () { setPlaying(true); speak(idx + 1); });
+  bar.querySelector("[data-tts-prev]").addEventListener("click", function () { unlock(); setPlaying(true); speak(idx - 1); });
+  bar.querySelector("[data-tts-next]").addEventListener("click", function () {
+    unlock(); setPlaying(true); speak(isServer() && current && current.start === idx ? current.end + 1 : idx + 1);
+  });
   bar.querySelector("[data-tts-close]").addEventListener("click", function () {
-    setPlaying(false); token++; synth.cancel(); mark(-1); bar.hidden = true; document.body.classList.remove("tts-open");
+    setPlaying(false); stop(); mark(-1); bar.hidden = true; document.body.classList.remove("tts-open");
   });
-  rateSel.addEventListener("change", function () { ayar.set("ttsRate", rateSel.value); if (playing) speak(idx); });
-  voiceSel.addEventListener("change", function () { ayar.set("ttsVoice", voiceSel.value); if (playing) speak(idx); });
-  pitchSel.addEventListener("change", function () { ayar.set("ttsPitch", pitchSel.value); if (playing) speak(idx); });
+  rateSel.addEventListener("change", function () { ayar.set("ttsRate", rateSel.value); audio.playbackRate = Number(rateSel.value) || 1; if (playing && !isServer()) speak(idx); });
+  voiceSel.addEventListener("change", function () {
+    ayar.set("ttsVoice", voiceSel.value); st.ttsVoice = voiceSel.value; pitchWrap.hidden = isServer();
+    if (playing) speak(idx);
+  });
+  pitchSel.addEventListener("change", function () { ayar.set("ttsPitch", pitchSel.value); if (playing && !isServer()) speak(idx); });
   auto.addEventListener("change", function () { ayar.set("ttsAuto", auto.checked); });
-  window.addEventListener("pagehide", function () { synth.cancel(); });
+  window.addEventListener("pagehide", function () { stop(); });
   var resume = false;
   try { resume = sessionStorage.getItem("kitaplik-dinle") === "1"; sessionStorage.removeItem("kitaplik-dinle"); } catch (e) { resume = false; }
   if (resume) { showBar(); setPlaying(true); speak(0); }
