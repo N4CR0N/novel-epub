@@ -42,8 +42,12 @@
         {% endif %}
         <button type="button" class="button ghost fav" data-fav data-url="{{ url_for('toggle_favorite') }}" data-book="{{ b.slug }}"
                 aria-pressed="{{ 'true' if favorite else 'false' }}">{{ 'Favorilerde' if favorite else 'Favorilere ekle' }}</button>
-        <button type="button" class="button ghost" data-list-toggle data-url="{{ url_for('toggle_list') }}"
-                data-book="{{ b.slug }}" aria-pressed="{{ 'true' if listed else 'false' }}">{{ 'Okuyacaklarımda' if listed else 'Okuyacaklarıma ekle' }}</button>
+      </div>
+      <div class="status-pick" data-status data-url="{{ url_for('set_status') }}" data-book="{{ b.slug }}" role="group" aria-label="Okuma durumum">
+        <span class="small muted">Durumum:</span>
+        {% for key, label in STATUSES.items() %}
+        <button type="button" data-value="{{ key }}" aria-pressed="{{ 'true' if my_status == key else 'false' }}">{{ label }}</button>
+        {% endfor %}
       </div>
       <div class="rate" data-rate data-url="{{ url_for('rate') }}" data-book="{{ b.slug }}" data-mine="{{ my_rating }}">
         <span class="small muted">Puanın:</span>
@@ -95,6 +99,25 @@
       {% if b.genre_list %}<div><dt>Türler</dt><dd>{{ b.genre_list|join(', ') }}</dd></div>{% endif %}
     </dl>
   </section>
+
+  <details class="guide" id="rehber" data-url="{{ url_for('guide', slug=b.slug) }}">
+    <summary><h2>Karakterler ve terimler</h2><span class="small muted">Çeviride kullanılan adlar ve karşılıkları</span></summary>
+    <div class="guide-body">
+      <input type="search" class="guide-search" placeholder="Ad ya da terim ara" aria-label="Rehberde ara">
+      <div class="guide-cols">
+        <section>
+          <h3>Terimler ve adlar</h3>
+          <div class="guide-box" data-own-scroll><dl class="guide-list" data-terms><dt class="muted">Yükleniyor…</dt></dl></div>
+        </section>
+        <section>
+          <h3>Karakter notları</h3>
+          <details class="spoiler guide-spoiler"><summary>Son çevrilen bölümlere göre yazıldı, spoiler içerebilir. Görmek için dokun</summary>
+            <div class="guide-box" data-own-scroll><dl class="guide-list" data-chars></dl></div>
+          </details>
+        </section>
+      </div>
+    </div>
+  </details>
 
   <section class="chapters" id="bolumler" data-list-url="{{ url_for('chapter_list', slug=b.slug) }}"
            data-read-base="{{ url_for('book', slug=b.slug) }}" data-current="{{ mine.chapter if mine else '' }}">

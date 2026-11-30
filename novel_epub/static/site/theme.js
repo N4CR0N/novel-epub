@@ -25,19 +25,20 @@
       var y = window.scrollY, d = target - y;
       // "instant": sayfadaki scroll-behavior: smooth her adımı ayrıca yavaşlatmasın
       if (Math.abs(d) < 1) { window.scrollTo({ top: target, behavior: "instant" }); frame = null; target = null; return; }
-      window.scrollTo({ top: y + d * 0.16, behavior: "instant" });
+      window.scrollTo({ top: y + d * 0.12, behavior: "instant" });
       frame = requestAnimationFrame(step);
     }
     window.addEventListener("wheel", function (e) {
       if (e.ctrlKey || e.shiftKey || e.deltaX || !e.deltaY) return;
-      var mouse = e.deltaMode === 1 || (Math.abs(e.deltaY) >= 50 && e.deltaY % 1 === 0);
+      // Fare tekerleği: satır kipi ya da tek seferde büyük adım (Windows ölçeklemesinde küsuratlı da gelebilir).
+      var mouse = e.deltaMode === 1 || Math.abs(e.deltaY) >= 50;
       if (!mouse) return;  // dokunmatik yüzey zaten yumuşak
       var el = e.target.closest && e.target.closest("textarea, select, dialog, .filters, .settings, [data-own-scroll]");
       if (el) return;
       e.preventDefault();
       var max = document.documentElement.scrollHeight - window.innerHeight;
       var step_ = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
-      target = Math.max(0, Math.min(max, (target === null ? window.scrollY : target) + step_ * 1.1));
+      target = Math.max(0, Math.min(max, (target === null ? window.scrollY : target) + step_ * 1.2));
       if (!frame) frame = requestAnimationFrame(step);
     }, { passive: false });
     // Klavye ya da kaydırma çubuğuyla gidince hedefi bırak.

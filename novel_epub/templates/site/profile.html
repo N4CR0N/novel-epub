@@ -36,21 +36,22 @@
   </div>
   <ul class="profile-stats" aria-label="Okuma sayıları">
     <li><strong>{{ info.read|num }}</strong><span>bölüm okudu</span></li>
-    <li><strong>{{ history|length }}</strong><span>kitaba başladı</span></li>
+    <li><strong>{{ counts.okuyor + counts.bitirdi + counts.birakti }}</strong><span>kitaba başladı</span></li>
     <li><strong>{{ info.favorites }}</strong><span>favori</span></li>
     <li><strong>{{ info.comments }}</strong><span>yorum</span></li>
   </ul>
 </section>
 
-{% set tabs = [('okuduklari', 'Okudukları' if not me else 'Okuduklarım'), ('favoriler', 'Favoriler'),
-               ('okuyacaklari', 'Okuyacaklarım' if me else 'Okuyacakları'), ('yorumlar', 'Yorumlar')] %}
+{% set tabs = [('okuyor', 'Okuyorum' if me else 'Okuyor'), ('okuyacak', 'Okuyacaklarım' if me else 'Okuyacakları'),
+               ('bitirdi', 'Bitirdiklerim' if me else 'Bitirdikleri'), ('birakti', 'Bıraktıklarım' if me else 'Bıraktıkları'),
+               ('favoriler', 'Favoriler'), ('yorumlar', 'Yorumlar'), ('istatistik', 'İstatistik')] %}
 <nav class="tabs" aria-label="Profil bölümleri">
   {% for key, label in tabs %}
-  <a href="{{ url_for('profile', name=name, sekme=key) }}"{% if tab == key %} aria-current="page"{% endif %}>{{ label }} <span class="muted">{{ counts[key] }}</span></a>
+  <a href="{{ url_for('profile', name=name, sekme=key) }}"{% if tab == key %} aria-current="page"{% endif %}>{{ label }}{% if key in counts %} <span class="muted">{{ counts[key] }}</span>{% endif %}</a>
   {% endfor %}
 </nav>
 
-{% if tab != 'yorumlar' and (genres or picked) %}
+{% if tab not in ('yorumlar', 'istatistik') and (genres or picked) %}
 <details class="filter-box"{% if picked or status %} open{% endif %}>
   <summary>Filtrele{% set n = picked|length + (1 if status else 0) %}{% if n %} <span class="count">{{ n }} seçili</span>{% endif %}</summary>
   <div class="filter-box-in">
@@ -74,17 +75,13 @@
 </details>
 {% endif %}
 
-{% if tab == 'favoriler' %}
-  {% if favs %}
-  <ul class="shelf">{% for b in favs %}{% with at=None %}{% include "_card.html" %}{% endwith %}{% endfor %}</ul>
-{% elif picked or status %}<p class="empty">Bu filtreye uyan kitap yok.</p>{% else %}<p class="empty">{{ 'Kitap sayfasındaki "Favorilere ekle" düğmesiyle beğendiğin kitapları burada toplayabilirsin.' if me else 'Henüz favori kitap yok.' }}</p>{% endif %}
-
-{% elif tab == 'okuyacaklari' %}
-  {% if saved %}
-  <ul class="shelf">{% for b in saved %}{% with at=None %}{% include "_card.html" %}{% endwith %}{% endfor %}</ul>
-{% elif picked or status %}<p class="empty">Bu filtreye uyan kitap yok.</p>{% else %}<p class="empty">{{ 'Kitap sayfasındaki "Okuyacaklarıma ekle" düğmesiyle buraya kitap ekleyebilirsin.' if me else 'Liste boş.' }}</p>{% endif %}
-
-{% elif tab == 'yorumlar' %}
+{% set empty_text = {
+  'okuyor': 'Okumaya başladığın kitaplar burada görünür.' if me else 'Şu an okuduğu kitap yok.',
+  'okuyacak': 'Kitap sayfasında "Durumum: Okuyacağım"ı seçtiğin kitaplar burada.' if me else 'Liste boş.',
+  'bitirdi': 'Bitirdiğin kitapları kitap sayfasında "Bitirdim" diye işaretleyebilirsin.' if me else 'Henüz bitirdiği kitap yok.',
+  'birakti': 'Yarıda bıraktığın kitaplar burada görünür.' if me else 'Bıraktığı kitap yok.',
+  'favoriler': 'Kitap sayfasındaki "Favorilere ekle" düğmesiyle beğendiğin kitapları burada toplayabilirsin.' if me else 'Henüz favori kitap yok.'} %}
+{% if tab == 'yorumlar' %}
   {% if comments %}
   <ol class="profile-comments">
     {% for c in comments %}
@@ -92,32 +89,66 @@
       <p class="small"><a href="{{ url_for('book', slug=c.slug) }}#yorum-{{ c.id }}"><strong>{{ titles.get(c.slug, c.slug) }}</strong>{% if c.chapter %}, Bölüm {{ c.chapter }}{% endif %}</a>
         <span class="muted">{{ ago(c.t) }}</span></p>
       {% if c.spoiler %}<details class="spoiler"><summary>Spoiler içeriyor, görmek için dokun</summary><p class="comment-text">{{ c.body }}</p></details>
-      {% else %}<p class="comment-text">{{ c.body }}</p>{% endif %}
+      {% else %}<p class="comment-text">{{ c.body }}{% if c.image %} <span class="muted small">[resim]</span>{% endif %}</p>{% endif %}
     </li>
     {% endfor %}
   </ol>
   {% else %}<p class="empty">Henüz yorum yok.</p>{% endif %}
 
+{% elif tab == 'istatistik' %}
+  <section class="stats-page">
+    <ul class="stat-tiles">
+      <li class="streak"><strong>{{ stats.streak }}</strong><span>gün üst üste okudu{{ 'n' if me else '' }}</span>
+        <small class="muted">En uzun seri {{ stats.best }} gün</small></li>
+      <li><strong>{{ stats.today }}</strong><span>bugün okunan bölüm</span></li>
+      <li><strong>{{ stats.week }}</strong><span>bu hafta</span></li>
+      <li><strong>{{ stats.total|num }}</strong><span>toplam bölüm</span><small class="muted">{{ stats.days_read }} günde</small></li>
+    </ul>
+    <h2 class="sub-head">Son 30 gün</h2>
+    <div class="day-bars" role="img" aria-label="Son 30 günde günlük okunan bölüm sayısı">
+      {% for d in stats.last30 %}<span title="{{ d.day }}: {{ d.n }} bölüm" style="--h: {{ (d.n / stats.max30 * 100)|round|int }}%"{% if loop.last %} class="today"{% endif %}><i></i></span>{% endfor %}
+    </div>
+    <div class="day-axis small muted"><span>{{ stats.last30[0].day }}</span><span>bugün</span></div>
+    <div class="stat-cols">
+      {% if stats.genres %}
+      <section><h2 class="sub-head">En çok okunan türler</h2>
+        <ol class="stat-list">{% for g, n in stats.genres %}<li><span>{{ g }}</span><span class="muted">{{ n|num }} bölüm</span></li>{% endfor %}</ol></section>
+      {% endif %}
+      {% if stats.books %}
+      <section><h2 class="sub-head">En çok okunan kitaplar</h2>
+        <ol class="stat-list">{% for slug, n in stats.books %}<li><a href="{{ url_for('book', slug=slug) }}">{{ titles.get(slug, slug) }}</a><span class="muted">{{ n|num }} bölüm</span></li>{% endfor %}</ol></section>
+      {% endif %}
+    </div>
+    {% if not stats.total %}<p class="empty">Bölüm okudukça burası dolacak.</p>{% endif %}
+  </section>
+
+{% elif tab == 'favoriler' or tab == 'okuyacak' %}
+  {% if shown %}
+  <ul class="shelf">{% for b in shown %}{% with at=b.at if me else None %}{% include "_card.html" %}{% endwith %}{% endfor %}</ul>
+  {% elif picked or status %}<p class="empty">Bu filtreye uyan kitap yok.</p>{% else %}<p class="empty">{{ empty_text[tab] }}</p>{% endif %}
+
 {% else %}
-  {% if history %}
+  {% if shown %}
   <ul class="reading-list">
-    {% for b in history %}
+    {% for b in shown %}
     <li>
-      <a class="reading-row" href="{{ url_for('read', slug=b.slug, index=b.at) }}">
+      <a class="reading-row" href="{{ url_for('read', slug=b.slug, index=b.at) if b.at else url_for('book', slug=b.slug) }}">
         <img src="{{ url_for('cover', slug=b.slug) }}" alt="" loading="lazy" width="60" height="90">
         <span class="reading-main">
           <strong>{{ b.title }}</strong>
+          {% if b.at %}
           <span class="muted small">Bölüm {{ b.at }} / {{ b.done|num }} çevrilmiş{% if b.pos > 0.02 %}, bölümde %{{ (b.pos * 100)|round|int }}{% endif %} · {{ ago(b.t) }}</span>
           <span class="bar thin"><span style="width: {{ ((b.at / b.total * 100) if b.total else 0)|round|int }}%"></span></span>
           <span class="muted small">{{ b.read|num }} bölüm okundu</span>
+          {% else %}<span class="muted small">{{ b.done|num }} / {{ b.total|num }} bölüm Türkçe</span>{% endif %}
         </span>
-        {% if me %}<span class="button small-button">Devam et</span>{% endif %}
+        {% if me and b.at %}<span class="button small-button">Devam et</span>{% endif %}
       </a>
     </li>
     {% endfor %}
   </ul>
   {% elif picked or status %}<p class="empty">Bu filtreye uyan kitap yok.</p>{% else %}
-  <p class="empty">{{ 'Henüz bir kitap okumadın.' if me else 'Henüz bir kitap okumadı.' }} <a href="{{ url_for('browse') }}">Kitaplara göz at</a>.</p>
+  <p class="empty">{{ empty_text[tab] }} <a href="{{ url_for('browse') }}">Kitaplara göz at</a>.</p>
   {% endif %}
 {% endif %}
 {% if me %}<script src="{{ asset('profile.js') }}"></script><script src="{{ asset('social.js') }}"></script>{% endif %}

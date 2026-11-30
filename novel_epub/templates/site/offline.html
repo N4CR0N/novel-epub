@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Çevrimdışı | Kitaplık{% endblock %}
+{% block header %}{% endblock %}
+{% block footer %}{% endblock %}
+{% block main %}
+<section class="offline-page">
+  {% include "_logo.html" %}
+  <h1>Şu an çevrimdışısın</h1>
+  <p class="muted">Daha önce açtığın ve "çevrimdışı kaydet" dediğin bölümler internet olmadan da açılır. Bağlantı gelince sayfayı yenile.</p>
+  <p><a class="button" href="{{ url_for('home') }}">Ana sayfayı dene</a></p>
+</section>
+{% endblock %}

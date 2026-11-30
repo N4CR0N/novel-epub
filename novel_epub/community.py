@@ -27,7 +27,17 @@ CREATE TABLE IF NOT EXISTS reads (user TEXT, slug TEXT, chapter INTEGER, t INTEG
 CREATE TABLE IF NOT EXISTS profiles (user TEXT PRIMARY KEY, bio TEXT NOT NULL DEFAULT '', joined INTEGER);
 CREATE TABLE IF NOT EXISTS admins (user TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS picks (slug TEXT PRIMARY KEY, note TEXT NOT NULL DEFAULT '', user TEXT, t INTEGER);
+CREATE TABLE IF NOT EXISTS statuses (user TEXT, slug TEXT, status TEXT NOT NULL, t INTEGER, PRIMARY KEY (user, slug));
+CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, user TEXT NOT NULL, sub TEXT NOT NULL, origin TEXT, t INTEGER);
+CREATE TABLE IF NOT EXISTS seen_tops (user TEXT, slug TEXT, top INTEGER, pushed INTEGER DEFAULT 0, PRIMARY KEY (user, slug));
+CREATE TABLE IF NOT EXISTS notices (id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, slug TEXT, first INTEGER, last INTEGER,
+  t INTEGER, read INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS notices_user ON notices (user, read);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
+
+
+STATUSES = {"okuyor": "Okuyorum", "okuyacak": "Okuyacağım", "bitirdi": "Bitirdim", "birakti": "Bıraktım"}
 
 
 class CommentError(ValueError):
@@ -40,6 +50,9 @@ class Community:
         self._lock = threading.Lock()
         with self._db() as db:
             db.executescript(SCHEMA)
+            cols = {r[1] for r in db.execute("PRAGMA table_info(comments)")}
+            if "image" not in cols:  # yorumda resim/GIF (sonradan eklendi)
+                db.execute("ALTER TABLE comments ADD COLUMN image TEXT NOT NULL DEFAULT ''")
 
     def _db(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=10)
@@ -130,11 +143,11 @@ class Community:
 
     # --- yorumlar -------------------------------------------------------------------------------------------
     def add_comment(self, user: str, slug: str, chapter: int, body: str, spoiler: bool = False,
-                    parent: int | None = None) -> int:
+                    parent: int | None = None, image: str = "") -> int:
         body = "\n".join(line.rstrip() for line in (body or "").strip().splitlines())
         while "\n\n\n" in body:
             body = body.replace("\n\n\n", "\n\n")
-        if not body:
+        if not body and not image:
             raise CommentError("Yorum boş olamaz.")
         if len(body) > MAX_COMMENT:
             raise CommentError(f"Yorum en çok {MAX_COMMENT} karakter olabilir.")
@@ -151,8 +164,9 @@ class Community:
                 if not p or p["slug"] != slug or p["chapter"] != chapter:
                     raise CommentError("Yanıtladığın yorum bulunamadı.")
                 parent = p["parent"] or parent  # tek seviye: yanıta yanıt, ana yoruma bağlanır
-            cur = db.execute("INSERT INTO comments (user, slug, chapter, body, spoiler, parent, t) "
-                             "VALUES (?, ?, ?, ?, ?, ?, ?)", (user, slug, int(chapter), body, int(bool(spoiler)), parent, now))
+            cur = db.execute("INSERT INTO comments (user, slug, chapter, body, spoiler, parent, t, image) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                             (user, slug, int(chapter), body, int(bool(spoiler)), parent, now, image))
             return int(cur.lastrowid)
 
     def delete_comment(self, cid: int, user: str) -> dict | None:
@@ -163,7 +177,7 @@ class Community:
                 return None
             has_replies = db.execute("SELECT 1 FROM comments WHERE parent = ? AND deleted = 0", (cid,)).fetchone()
             if has_replies:
-                db.execute("UPDATE comments SET deleted = 1, body = '' WHERE id = ?", (cid,))
+                db.execute("UPDATE comments SET deleted = 1, body = '', image = '' WHERE id = ?", (cid,))
             else:
                 db.execute("DELETE FROM comments WHERE id = ?", (cid,))
                 db.execute("DELETE FROM likes WHERE comment = ?", (cid,))
@@ -221,7 +235,7 @@ class Community:
                 (slug,))}
 
     def recent_comments(self, limit: int = 6, user: str | None = None) -> list[dict]:
-        sql = "SELECT id, user, slug, chapter, body, spoiler, t FROM comments WHERE deleted = 0"
+        sql = "SELECT id, user, slug, chapter, body, spoiler, t, image FROM comments WHERE deleted = 0"
         args: tuple = ()
         if user:
             sql += " AND user = ?"
@@ -252,3 +266,105 @@ class Community:
                         (slug, " ".join((note or "").split())[:280], user, int(time.time())))
         else:
             self._write("DELETE FROM picks WHERE slug = ?", (slug,))
+
+    # --- okuma durumu (Okuyorum / Okuyacağım / Bitirdim / Bıraktım) ----------------------------------------------
+    def set_status(self, user: str, slug: str, status: str) -> None:
+        if status and status not in STATUSES:
+            raise ValueError(status)
+        if status:
+            self._write("INSERT OR REPLACE INTO statuses (user, slug, status, t) VALUES (?, ?, ?, ?)",
+                        (user, slug, status, int(time.time())))
+        else:
+            self._write("DELETE FROM statuses WHERE user = ? AND slug = ?", (user, slug))
+
+    def statuses(self, user: str) -> dict[str, str]:
+        with self._db() as db:
+            return {r[0]: r[1] for r in db.execute(
+                "SELECT slug, status FROM statuses WHERE user = ? ORDER BY t DESC", (user,))}
+
+    def started_reading(self, user: str, slug: str) -> None:
+        """Bölüm okununca: durumu yoksa ya da "okuyacağım"daysa "okuyorum" olur."""
+        with self._lock, self._db() as db:
+            r = db.execute("SELECT status FROM statuses WHERE user = ? AND slug = ?", (user, slug)).fetchone()
+            if not r or r[0] == "okuyacak":
+                db.execute("INSERT OR REPLACE INTO statuses (user, slug, status, t) VALUES (?, ?, 'okuyor', ?)",
+                           (user, slug, int(time.time())))
+
+    def migrate_shelf(self, shelf: dict[str, list[str]]) -> None:
+        """Eski "Okuyacaklarım" listesini (liste.json) bir kez durum tablosuna taşır."""
+        with self._lock, self._db() as db:
+            if db.execute("SELECT 1 FROM meta WHERE key = 'shelf_migrated'").fetchone():
+                return
+            now = int(time.time())
+            for user, slugs in shelf.items():
+                for k, slug in enumerate(slugs):
+                    db.execute("INSERT OR IGNORE INTO statuses (user, slug, status, t) VALUES (?, ?, 'okuyacak', ?)",
+                               (user, slug, now - k))
+            db.execute("INSERT INTO meta (key, value) VALUES ('shelf_migrated', '1')")
+
+    # --- istatistik --------------------------------------------------------------------------------------------
+    def reads(self, user: str) -> list[tuple[str, int, int]]:
+        with self._db() as db:
+            return [(r[0], r[1], r[2]) for r in db.execute(
+                "SELECT slug, chapter, t FROM reads WHERE user = ? ORDER BY t", (user,))]
+
+    # --- bildirimler -------------------------------------------------------------------------------------------
+    def add_push(self, user: str, endpoint: str, sub_json: str, origin: str) -> None:
+        self._write("INSERT OR REPLACE INTO push_subs (endpoint, user, sub, origin, t) VALUES (?, ?, ?, ?, ?)",
+                    (endpoint, user, sub_json, origin, int(time.time())))
+
+    def drop_push(self, endpoint: str) -> None:
+        self._write("DELETE FROM push_subs WHERE endpoint = ?", (endpoint,))
+
+    def push_subs(self, user: str | None = None) -> list[dict]:
+        with self._db() as db:
+            if user:
+                return [dict(r) for r in db.execute("SELECT * FROM push_subs WHERE user = ?", (user,))]
+            return [dict(r) for r in db.execute("SELECT * FROM push_subs")]
+
+    def followed(self, user: str) -> set[str]:
+        """Bildirim gelecek kitaplar: favoriler + "okuyorum"."""
+        with self._db() as db:
+            fav = {r[0] for r in db.execute("SELECT slug FROM favorites WHERE user = ?", (user,))}
+            reading = {r[0] for r in db.execute("SELECT slug FROM statuses WHERE user = ? AND status = 'okuyor'", (user,))}
+        return fav | reading
+
+    def users_with_follows(self) -> list[str]:
+        with self._db() as db:
+            return sorted({r[0] for r in db.execute(
+                "SELECT user FROM favorites UNION SELECT user FROM statuses WHERE status = 'okuyor'")})
+
+    def check_new(self, user: str, tops: dict[str, int], min_gap: int = 6 * 3600) -> list[dict]:
+        """Takip edilen kitaplarda yeni bölüm var mı: ilk görüşte yalnız kaydeder (eski bölümler için bildirim yok),
+        sonra son bildirimden beri eklenenler için bildirim kaydı açar (kitap başına en çok min_gap'te bir)."""
+        now, out = int(time.time()), []
+        follow = self.followed(user)
+        with self._lock, self._db() as db:
+            for slug in follow:
+                top = tops.get(slug)
+                if not top:
+                    continue
+                r = db.execute("SELECT top, pushed FROM seen_tops WHERE user = ? AND slug = ?", (user, slug)).fetchone()
+                if not r:
+                    db.execute("INSERT INTO seen_tops (user, slug, top, pushed) VALUES (?, ?, ?, 0)", (user, slug, top))
+                    continue
+                if top > r[0] and now - (r[1] or 0) >= min_gap:
+                    cur = db.execute("INSERT INTO notices (user, slug, first, last, t) VALUES (?, ?, ?, ?, ?)",
+                                     (user, slug, r[0] + 1, top, now))
+                    db.execute("UPDATE seen_tops SET top = ?, pushed = ? WHERE user = ? AND slug = ?", (top, now, user, slug))
+                    out.append({"id": cur.lastrowid, "slug": slug, "first": r[0] + 1, "last": top})
+        return out
+
+    def notices(self, user: str, unread_only: bool = False, limit: int = 30) -> list[dict]:
+        sql = "SELECT * FROM notices WHERE user = ?" + (" AND read = 0" if unread_only else "") + " ORDER BY t DESC LIMIT ?"
+        with self._db() as db:
+            return [dict(r) for r in db.execute(sql, (user, limit))]
+
+    def unread_count(self, user: str | None) -> int:
+        if not user:
+            return 0
+        with self._db() as db:
+            return db.execute("SELECT COUNT(*) FROM notices WHERE user = ? AND read = 0", (user,)).fetchone()[0]
+
+    def mark_notices_read(self, user: str) -> None:
+        self._write("UPDATE notices SET read = 1 WHERE user = ? AND read = 0", (user,))

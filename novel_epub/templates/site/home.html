@@ -157,6 +157,20 @@
       </ul>
     </section>
     {% endif %}
+    <section class="panel">
+      <h2>Türler</h2>
+      <ul class="chips">
+        {% for g in top_genres %}
+        <li><a class="chip" href="{{ url_for('browse', tur=g) }}">{{ g }} <span class="muted">{{ genre_count[g] }}</span></a></li>
+        {% endfor %}
+      </ul>
+      <div class="status-links">
+        <a class="status-link done" href="{{ url_for('browse', durum='tamam') }}"><span class="status-num">{{ n_done }}</span>
+          <span><strong>Çevirisi tamamlananlar</strong><span class="small">Baştan sona Türkçe</span></span></a>
+        <a class="status-link ongoing" href="{{ url_for('browse', durum='suruyor') }}"><span class="status-num">{{ n_ongoing }}</span>
+          <span><strong>Çevirisi devam edenler</strong><span class="small">Yeni bölümler geliyor</span></span></a>
+      </div>
+    </section>
   </aside>
 </div>
 
@@ -186,29 +200,6 @@
   </ul>
 </section>
 {% endif %}
-
-<section class="block explore" aria-labelledby="kesfet">
-  <div class="block-head"><h2 id="kesfet">Keşfet</h2><a class="small" href="{{ url_for('browse') }}">Bütün kitaplar</a></div>
-  <div class="status-cards">
-    <a class="status-card ongoing" href="{{ url_for('browse', durum='suruyor') }}">
-      <span class="status-num">{{ n_ongoing }}</span>
-      <span><strong>Çevirisi devam edenler</strong><span class="small">Yeni bölümleri düzenli eklenen kitaplar</span></span>
-    </a>
-    <a class="status-card done" href="{{ url_for('browse', durum='tamam') }}">
-      <span class="status-num">{{ n_done }}</span>
-      <span><strong>Çevirisi tamamlananlar</strong><span class="small">Baştan sona Türkçe, bir oturuşta okunacaklar</span></span>
-    </a>
-  </div>
-  <h3 class="sub-head">Türler</h3>
-  <ul class="genre-tiles">
-    {% for g in top_genres %}
-    <li><a href="{{ url_for('browse', tur=g) }}">
-      <span class="tile-covers" aria-hidden="true">{% for slug in genre_covers[g] %}<img src="{{ url_for('cover', slug=slug) }}" alt="" loading="lazy" width="40" height="60">{% endfor %}</span>
-      <strong>{{ g }}</strong><span class="muted small">{{ genre_count[g] }} kitap</span>
-    </a></li>
-    {% endfor %}
-  </ul>
-</section>
 
 {% if waiting %}
 <section class="block">

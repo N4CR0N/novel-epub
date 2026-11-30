@@ -11,6 +11,7 @@
     {% if b.score %}<span class="card-rating"><span class="star" aria-hidden="true">★</span> {{ b.score }} <span class="muted">({{ b.score_n|num }} oy)</span></span>{% endif %}
     <span class="book-state state-{{ b.status }}">{{ STATUS_NAMES[b.status] }}{% if b.status == 'suruyor' %}, {{ ago(b.last) }}{% endif %}</span>
     <span class="bar thin"><span style="width: {{ b.pct }}%"></span></span>
-    <span class="muted small">{{ b.done|num }} / {{ b.total|num }} bölüm{% if at %}<span class="here-mark">Kaldığın bölüm: {{ at }}</span>{% endif %}</span>
+    <span class="muted small">{{ b.done|num }} / {{ b.total|num }} bölüm</span>
   </a>
+  {% if at %}<a class="here-mark" href="{{ url_for('read', slug=b.slug, index=at) }}">Kaldığın yerden devam: Bölüm {{ at }}</a>{% endif %}
 </li>

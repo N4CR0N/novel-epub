@@ -9,10 +9,11 @@
       {% if c.chapter %}<a class="ch-tag" href="{{ url_for('read', slug=c.slug, index=c.chapter) }}">Bölüm {{ c.chapter }}</a>{% endif %}
     </p>
     {% if not c.deleted %}
+    {% set img %}{% if c.image %}<img class="comment-img" src="{{ url_for('comment_image', name=c.image) }}" alt="Yorumdaki resim" loading="lazy">{% endif %}{% endset %}
     {% if c.spoiler %}
-    <details class="spoiler"><summary>Spoiler içeriyor, görmek için dokun</summary><p class="comment-text">{{ c.body }}</p></details>
+    <details class="spoiler"><summary>Spoiler içeriyor, görmek için dokun</summary>{% if c.body %}<p class="comment-text">{{ c.body }}</p>{% endif %}{{ img }}</details>
     {% else %}
-    <p class="comment-text">{{ c.body }}</p>
+    {% if c.body %}<p class="comment-text">{{ c.body }}</p>{% endif %}{{ img }}
     {% endif %}
     <div class="comment-actions">
       <button type="button" class="like" data-like="{{ url_for('like_comment', cid=c.id) }}" aria-pressed="{{ 'true' if c.liked else 'false' }}"
