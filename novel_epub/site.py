@@ -309,7 +309,9 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
                 session["user"] = name
                 fails.pop(ip, None)
                 nxt = request.args.get("next") or ""
-                return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("home"))
+                # next uygulama içi yol (önek yok): alt yolda yayımlanınca öneki ekle.
+                return redirect(request.script_root + nxt if nxt.startswith("/") and not nxt.startswith("//")
+                                else url_for("home"))
             fails[ip] = recent + [now]
             error = "Ad ya da şifre yanlış."
         return render_template("login.html", error=error)

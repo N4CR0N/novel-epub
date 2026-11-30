@@ -92,3 +92,16 @@ def test_prefix_middleware_and_placeholder_cover(client, tmp_path):
 
     site.PrefixMiddleware(app, "/kitap")({"PATH_INFO": "/kitap/kitap/x/1", "SCRIPT_NAME": ""}, lambda *a: None)
     assert seen == {"script": "/kitap", "path": "/kitap/x/1"}
+
+
+def test_login_redirect_keeps_subpath_prefix(tmp_path):
+    lib = tmp_path / "kutuphane"
+    _book(lib, "ornek-suren", "Süren Kitap", 10, 4)
+    site.Users(tmp_path / "veri" / "kullanicilar.json").add("okur", "gizli-sifre")
+    app = site.create_app(lib, tmp_path / "veri")
+    c = app.test_client()
+    r = c.get("/kitap/ornek-suren", base_url="http://localhost/kitap")
+    assert r.status_code == 302
+    r = c.post("/giris?next=/kitap/ornek-suren", data={"ad": "okur", "sifre": "gizli-sifre"},
+               base_url="http://localhost/kitap")
+    assert r.headers["Location"].endswith("/kitap/kitap/ornek-suren")
