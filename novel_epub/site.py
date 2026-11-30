@@ -240,7 +240,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     base = Path(__file__).parent
     app = Flask(__name__, template_folder=str(base / "templates" / "site"), static_folder=str(base / "static" / "site"),
                 static_url_path="/static")
-    data = Path(data)
+    data = Path(data).resolve()  # send_file göreli yolu uygulama klasörüne göre çözer
     data.mkdir(parents=True, exist_ok=True)
     key_file = data / "gizli.anahtar"
     if not key_file.exists():
@@ -249,7 +249,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     app.secret_key = key_file.read_text().strip()
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=secure,
                       SESSION_COOKIE_NAME="kitaplik", PERMANENT_SESSION_LIFETIME=90 * 86400)
-    lib = Library(library, queue_file)
+    lib = Library(Path(library).resolve(), queue_file)
     users = Users(data / "kullanicilar.json")
     progress = Progress(data / "ilerleme.json")
     covers = data / "kapak"
