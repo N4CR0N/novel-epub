@@ -1204,3 +1204,29 @@ def test_pipeline_one_pass_edits_in_the_translation_request(tmp_path: Path, monk
     out = job._translate([Chapter(i, f"c{i}", "u", ["en"]) for i in range(1, 5)], store)
     assert calls == {"edit": 0, "self_edit": True}
     assert all(c.edited for c in out) and store.counts()["redakte"] == 4
+
+
+def test_genre_style_presets_pick_apply_and_save(tmp_path, monkeypatch):
+    from novel_epub import web
+    from novel_epub.store import BookStore
+    from novel_epub.translator import STYLE_PRESETS, SYSTEM_PROMPT, pick_style
+
+    assert pick_style("Action, Fantasy, Xianxia") == "kultivasyon"  # kültivasyon, fantastikten önce gelir
+    assert pick_style(["LitRPG", "Adventure"]) == "sistem"
+    assert pick_style("Romance, Josei") == "romantik" and pick_style("") == ""
+    tr = _fake_translator()
+    tr.thinking, tr.style, tr.book_notes = False, "sistem", "Lorem kitap notu"
+    system = tr._config(RESPONSE_SCHEMA_FOR_TEST(), SYSTEM_PROMPT)["system"]
+    assert "Tür: oyun / sistem" in system and system.index("Tür: oyun") < system.index("Lorem kitap notu")
+    assert "{target}" not in system
+    d = tmp_path / "kutuphane" / "ornek-kitap"
+    d.mkdir(parents=True)
+    (d / "kitap.json").write_text(json.dumps({"title": "Lorem", "url": "https://ornek.test/k", "genres": "Xuanhuan",
+                                              "chapters": []}))
+    monkeypatch.setattr(web, "LIBRARY", tmp_path / "kutuphane")
+    c = web.app.test_client()
+    r = c.get("/api/library/ornek-kitap/glossary?lang=tr").get_json()
+    assert r["style"] == "" and r["style_auto"] == "kultivasyon" and len(r["styles"]) == len(STYLE_PRESETS)
+    assert c.post("/api/library/ornek-kitap/style?lang=tr", json={"style": "romantik"}).get_json() == {"ok": True}
+    assert BookStore(tmp_path / "kutuphane", dirname="ornek-kitap", lang="tr").load_style() == "romantik"
+    assert c.post("/api/library/ornek-kitap/style?lang=tr", json={"style": "uydurma"}).status_code == 400

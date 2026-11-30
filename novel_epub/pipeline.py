@@ -372,6 +372,10 @@ class Job:
         tr.book_notes = store.load_notes()
         if tr.book_notes:
             self.log(f"Kitaba özel çeviri talimatı kullanılıyor ({len(tr.book_notes)} karakter)")
+        choice = store.load_style()
+        tr.style = "" if choice == "yok" else (choice if choice in _t.STYLE_PRESETS else _t.pick_style(store.genres()))
+        if tr.style:
+            self.log(f"Tür istemi: {_t.STYLE_PRESETS[tr.style]['name']}" + ("" if choice else " (türden otomatik seçildi)"))
         self.p.phase = f"çevriliyor ({tr.model})"
         self.p.total = len(chapters)
         glossary = store.load_glossary()

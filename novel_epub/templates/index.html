@@ -281,15 +281,20 @@
         <div class="stat" id="libInfo"></div>
       </section>
       <section class="panel">
+        <h2>Çeviri talimatı</h2>
+        <p class="mut" style="margin:-4px 0 8px">Yapay zekâya bu kitap için verilen yönerge. Tür istemi kitabın türüne göre hazır gelir; kendi talimatın onun üstündedir.</p>
+        <label for="styleSel" style="margin-top:0">Tür istemi</label>
+        <select id="styleSel"></select>
+        <p class="mut" id="styleText" style="margin:6px 0 0;font-size:.9em"></p>
+        <label for="notes">Kitaba özel talimat</label>
+        <textarea id="notes" rows="5" placeholder="Ör: Big brother = Ağabey, Your Highness = Ekselansları. Qin Yu babasına 'siz' diye hitap eder."></textarea>
+        <div class="actions"><button id="saveNotes" type="button">Talimatı kaydet</button><span class="msg" id="notesMsg" style="margin:0"></span></div>
+      </section>
+      <section class="panel">
         <h2>Terim sözlüğü</h2>
         <p class="mut" style="margin:-4px 0 8px">Kaynak terim ve karşılığı. Beğenmediğin karşılığı değiştirip kaydet.</p>
         <textarea class="mono" id="gloss" rows="10" spellcheck="false" aria-label="Terim sözlüğü (JSON)"></textarea>
         <div class="actions"><button id="saveGloss" type="button">Sözlüğü kaydet</button><span class="msg" id="glossMsg" style="margin:0"></span></div>
-      </section>
-      <section class="panel">
-        <h2>Kitaba özel çeviri talimatı</h2>
-        <textarea id="notes" rows="5" placeholder="Ör: Big brother = Ağabey, Your Highness = Ekselansları. Qin Yu babasına 'siz' diye hitap eder."></textarea>
-        <div class="actions"><button id="saveNotes" type="button">Talimatı kaydet</button></div>
       </section>
       <section class="panel">
         <h2>Çeviriyi denetle ve düzelt</h2>
@@ -642,6 +647,13 @@ async function showBook() {
   const d = await api(`/api/library/${encodeURIComponent(b.id)}/glossary?lang=${$('lang').value}`);
   $('gloss').value = JSON.stringify(d.glossary, null, 1);
   $('notes').value = d.notes || '';
+  styles = d.styles || [];
+  const autoName = (styles.find(x => x.id === d.style_auto) || {}).name;
+  $('styleSel').innerHTML = `<option value="">${esc(autoName ? T('Otomatik: {x}', {x: T(autoName)}) : T('Otomatik (türden bulunamadı)'))}</option>`
+    + styles.map(x => `<option value="${esc(x.id)}">${esc(T(x.name))}</option>`).join('') + `<option value="yok">${esc(T('Kullanma'))}</option>`;
+  $('styleSel').value = d.style || '';
+  $('styleSel').dataset.auto = d.style_auto || '';
+  showStyle();
   const chars = Object.entries(d.memory.characters || {}).map(([n, v]) => `• ${n}: ${v}`).join('\n');
   const addr = Object.entries(d.memory.address || {}).map(([k, v]) => `• ${k}: ${v}`).join('\n');
   $('mem').textContent = (d.memory.summary || T('Henüz özet yok.')) + (chars ? '\n\n' + T('Karakterler') + '\n' + chars : '') + (addr ? '\n\n' + T('Hitaplar (sen/siz)') + '\n' + addr : '');
@@ -654,9 +666,20 @@ $('saveGloss').onclick = async () => {
   try { const d = await api(`/api/library/${book()}/glossary${lq()}`, {glossary:g}); $('glossMsg').textContent = T('Kaydedildi: {n} terim.', {n: d.terms}); loadLibrary(); }
   catch (e) { $('glossMsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 };
+let styles = [];
+function showStyle() {
+  const v = $('styleSel').value, id = v === '' ? $('styleSel').dataset.auto : v;
+  const x = styles.find(s => s.id === id);
+  $('styleText').textContent = v === 'yok' ? T('Tür istemi kullanılmaz; yalnız genel kurallar ve senin talimatın.') : (x ? x.text.replace(/\{target\}/g, $('lang').selectedOptions[0]?.text || '') : '');
+}
+$('styleSel').onchange = async () => {
+  showStyle();
+  try { await api(`/api/library/${book()}/style${lq()}`, {style:$('styleSel').value}); $('notesMsg').textContent = T('Tür istemi kaydedildi; sonraki bölümlerde kullanılır.'); }
+  catch (e) { $('notesMsg').textContent = e.message; }
+};
 $('saveNotes').onclick = async () => {
-  try { await api(`/api/library/${book()}/notes${lq()}`, {notes:$('notes').value}); $('glossMsg').textContent = T('Talimat kaydedildi.'); }
-  catch (e) { $('glossMsg').textContent = e.message; }
+  try { await api(`/api/library/${book()}/notes${lq()}`, {notes:$('notes').value}); $('notesMsg').textContent = T('Talimat kaydedildi.'); }
+  catch (e) { $('notesMsg').textContent = e.message; }
 };
 $('auditGo').onclick = async () => {
   const b = lib.find(x => x.id === $('libSel').value);

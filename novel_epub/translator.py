@@ -99,6 +99,75 @@ Neye bakacaksın:
 12. "context", önceki bölümün son paragraflarıdır (zaten düzeltilmiş); yalnızca bağlam içindir, çıktıya ekleme. Kaynaktaki bariz ad dizgi hatalarını "characters" notlarındaki doğru adla düzelt.
 """
 
+# Türe göre hazır istemler: kitabın türünden otomatik seçilir (Kitaplık'ta değiştirilebilir); kitaba özel talimat
+# bunların üstündedir. Metinler hedef dilden bağımsız yazıldı ({target} yerine konur).
+STYLE_PRESETS: dict[str, dict] = {
+    "kultivasyon": {
+        "name": "Kültivasyon (xianxia, xuanhuan, wuxia)",
+        "keys": ("xianxia", "xuanhuan", "wuxia", "cultivation", "martial arts", "eastern fantasy", "dövüş", "kültivasyon"),
+        "text": "Tür: Doğu fantastiği / kültivasyon. Aşama ve âlem adlarını (ör. Qi Refining, Foundation Establishment, "
+                "Nascent Soul) kitap boyunca hep aynı karşılıkla, büyük harfle ver; ilk geçtiği yerde seçtiğin karşılık sözlüğe "
+                "girer. Tarikat, klan, usta-çırak hitapları (Senior Brother, Junior Sister, Elder, Patriarch, Young Master) "
+                "{target} okurunun alıştığı, tutarlı karşılıklarla çevrilsin. Hap, tılsım, dizi (formation), sihirli hazine "
+                "adlarını anlamlı ama abartısız çevir. Kibirli genç efendi, yüz tokatlama, 'karıncaya bakar gibi' türü "
+                "kalıpları sahnenin tonunda tut; dövüş sahnelerinde kısa, ritmik cümleler kur.",
+    },
+    "sistem": {
+        "name": "Oyun / sistem (LitRPG)",
+        "keys": ("litrpg", "gamelit", "game", "system", "virtual reality", "video games", "sistem", "oyun"),
+        "text": "Tür: oyun / sistem. [Köşeli parantezli] sistem bildirimlerini, durum ekranlarını, beceri ve eşya adlarını "
+                "biçimiyle koru: parantezler, iki nokta, satır düzeni, sayılar ve birimler aynen kalsın. Level/Lv. → Seviye, "
+                "HP/MP/EXP gibi kısaltmalar olduğu gibi; beceri ve unvan adlarını hep aynı karşılıkla, baş harfleri büyük ver. "
+                "Oyuncu jargonunu (aggro, debuff, cooldown) {target} oyuncularının kullandığı biçimde, yerleşmiş karşılık "
+                "yoksa özgün haliyle bırak.",
+    },
+    "romantik": {
+        "name": "Romantik / dram",
+        "keys": ("romance", "josei", "shoujo", "drama", "romantik"),
+        "text": "Tür: romantik / dram. Karakterlerin iç sesi ve duygusu öne çıksın; diyaloglar doğal, gündelik konuşma "
+                "dilinde, kişiye göre farklı tonda olsun. Hitap ve samimiyet düzeyi (sen/siz, lakap) ilişki değiştikçe "
+                "metindeki haliyle izlensin; tatlı ya da utangaç anları abartmadan, sade sözcüklerle ver.",
+    },
+    "gizem": {
+        "name": "Gizem / korku",
+        "keys": ("mystery", "horror", "thriller", "psychological", "supernatural", "gizem", "korku"),
+        "text": "Tür: gizem / korku. Gerilimi taşıyan kısa cümleleri ve paragraf kırılmalarını koru; ipucu olabilecek "
+                "ayrıntıları (sayılar, adlar, eşyalar, saatler) eksiksiz ve aynen çevir. Ürpertici betimlemeleri sade, "
+                "somut kelimelerle ver; açıklama ekleme.",
+    },
+    "bilimkurgu": {
+        "name": "Bilim kurgu",
+        "keys": ("sci-fi", "science fiction", "mecha", "bilim"),
+        "text": "Tür: bilim kurgu. Teknik terimleri, birimleri, gemi/teknoloji adlarını tutarlı ve anlaşılır ver; "
+                "yerleşmiş karşılığı olmayan kurgusal teknolojide anlamlı bir çeviri seç ve hep onu kullan. Sayısal "
+                "değerleri ve rütbeleri aynen koru.",
+    },
+    "fantastik": {
+        "name": "Batı fantastiği",
+        "keys": ("fantasy", "adventure", "isekai", "fantastik", "macera"),
+        "text": "Tür: fantastik / macera. Büyü, ırk, unvan ve soyluluk rütbelerini (Duke, Count, Baron, Knight) {target} "
+                "okurunun bildiği karşılıklarla, tutarlı ver; uydurma yer ve kişi adlarını değiştirme. Anlatımı akıcı, "
+                "betimlemeleri canlı ama sade tut.",
+    },
+    "gundelik": {
+        "name": "Günümüz / gündelik hayat",
+        "keys": ("slice of life", "urban", "school life", "comedy", "modern", "gündelik"),
+        "text": "Tür: günümüz / gündelik hayat. Konuşmalar gerçek insanların bugün konuştuğu gibi doğal ve akıcı olsun; "
+                "espri ve iğnelemeleri {target} okurunu güldürecek karşılıklarla ver, kelimesi kelimesine çevirme. "
+                "Marka, yemek ve kültürel öğeleri koru, gerekirse kısa ve doğal biçimde açık hale getir.",
+    },
+}
+
+
+def pick_style(genres: str | list[str]) -> str:
+    """Kitabın türlerinden hazır istem (yoksa boş). Sıra önemli: kültivasyon > sistem > … (ilk eşleşen)."""
+    text = (", ".join(genres) if isinstance(genres, list) else (genres or "")).lower()
+    for key, preset in STYLE_PRESETS.items():
+        if any(k in text for k in preset["keys"]):
+            return key
+    return ""
+
+
 SELF_EDIT_RULES = """
 
 Tek geçiş: bu istekte hem çevirmen hem editörsün. Önce çeviriyi taslak olarak (düşünürken) çıkar, sonra son hâlini yazmadan önce bir editör gözüyle kaynağa göre denetle ve düzelt: anlam kaybı, atlanmış ya da uydurulmuş cümle; çeviri kokan, kelime kelime kurulmuş cümleler (doğal, çağdaş dille yeniden kur); sözlük karşılıkları ve hitap tutarlılığı; yazım, noktalama, dilbilgisi; eski/ağdalı kelimeler; anlatım zamanı ve deyimler. Yanıtta yalnız düzeltilmiş son hâli ver; paragraf sayısı ve sırası kaynağınkiyle aynı kalsın.
@@ -424,6 +493,7 @@ class Translator:
         # 0.6–0.8: anlatımı Türkçe roman diline uyarlayacak esneklik; redaksiyon en çok 0.5 ile daha temkinli.
         self.temperature = DEFAULT_TEMPERATURE
         self.book_notes = ""  # kitaba özel çeviri talimatı (talimat.txt)
+        self.style = ""  # türe göre hazır istem (STYLE_PRESETS anahtarı)
         self.budget = START_BUDGET
         self.ratio = dict(START_RATIO)
         self.thought_tokens = 2000.0  # düşünme token'ı ortalaması (yanıt tavanından yer)
@@ -505,6 +575,9 @@ class Translator:
             instruction += TURKISH_RULES if system is SYSTEM_PROMPT else TURKISH_EDIT_RULES
         if system is SYSTEM_PROMPT and getattr(self, "self_edit", False):
             instruction += SELF_EDIT_RULES + (TURKISH_EDIT_RULES if self.lang == "tr" else "")
+        preset = STYLE_PRESETS.get(getattr(self, "style", ""))
+        if preset and system is SYSTEM_PROMPT:
+            instruction += "\n\n" + preset["text"].format(target=self.target)
         if self.book_notes:
             instruction += ("\n\nBu kitaba özel talimatlar (genel kurallarla çelişirse bunlar geçerlidir; "
                             "terim karşılıkları ayrıca \"glossary\" alanında da gelir):\n" + self.book_notes)
