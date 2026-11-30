@@ -11,6 +11,8 @@
       <span class="crumb-ch">Bölüm {{ ch.index }}</span>
     </nav>
     <div class="top-tools">
+      <button type="button" class="icon-button report-open" data-report-open title="Bu bölümde hata bildir" aria-label="Hata bildir">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4m0 0h11l-2 4 2 4H5"/></svg></button>
       <button type="button" class="settings-toggle" aria-expanded="false" aria-controls="settings" title="Okuma ayarları">
         <span class="aa" aria-hidden="true">Aa</span><span class="settings-label">Ayarlar</span></button>
     </div>
@@ -67,9 +69,16 @@
   {% if offline_urls %}
   <div class="set-row">
     <h3>Çevrimdışı okuma</h3>
-    <button type="button" class="button ghost small-button wide" data-save-offline
-            data-urls="{{ offline_urls|join(' ') }}">Sonraki {{ offline_urls|length }} bölümü telefona kaydet</button>
+    <div class="offline-row" data-offline data-urls="{{ offline_urls|join(' ') }}">
+      {% set total = offline_urls|length %}
+      <select data-offline-count aria-label="Kaç bölüm kaydedilsin">
+        {% for n in [10, 25, 50, 100] %}{% if n < total %}<option value="{{ n }}">Sonraki {{ n }} bölüm</option>{% endif %}{% endfor %}
+        <option value="{{ total }}">{{ 'Kalan ' ~ total ~ ' bölümün hepsi' if total < 300 else 'Sonraki 300 bölüm' }}</option>
+      </select>
+      <button type="button" class="button small-button" data-save-offline>Telefona kaydet</button>
+    </div>
     <p class="small muted" data-offline-msg>Kaydedilen bölümler internet yokken de açılır.</p>
+    <p class="small"><span class="muted" data-offline-saved></span> <button type="button" class="text-button" data-offline-clear hidden>Kaydedilenleri sil</button></p>
   </div>
   {% endif %}
   <button type="button" class="text-button" data-reset>Varsayılana dön</button>
@@ -91,7 +100,7 @@
          {% if prev_i %}data-prev="{{ url_for('read', slug=b.slug, index=prev_i) }}"{% endif %}
          {% if next_i %}data-next="{{ url_for('read', slug=b.slug, index=next_i) }}"{% endif %}>
   <h1>{{ ch.title }}</h1>
-  {% for p in ch.paragraphs %}<p>{{ p }}</p>
+  {% for p in ch.paragraphs %}<p id="p{{ loop.index }}">{{ p }}</p>
   {% endfor %}
 </article>
 {{ chapter_nav('end') }}
@@ -115,10 +124,29 @@
   </div>
   <label class="tts-opt">Hız <select data-tts-rate>{% for r in ['0.8', '0.9', '1', '1.1', '1.25', '1.5', '1.75'] %}<option value="{{ r }}"{% if r == '1' %} selected{% endif %}>{{ r }}×</option>{% endfor %}</select></label>
   <label class="tts-opt">Ses <select data-tts-voice></select></label>
+  <label class="tts-opt">Ton <select data-tts-pitch><option value="0.85">Kalın</option><option value="1" selected>Normal</option><option value="1.15">İnce</option></select></label>
   <label class="check tts-opt"><input type="checkbox" data-tts-auto checked> Bölüm bitince sonrakine geç</label>
   <button type="button" class="icon-button" data-tts-close aria-label="Sesli okumayı kapat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   <p class="small muted tts-msg" data-tts-msg hidden></p>
 </section>
+
+<button type="button" class="select-report" data-select-report hidden>Hata bildir</button>
+<dialog class="report-dialog" aria-labelledby="report-title" data-report data-url="{{ url_for('report_error') }}"
+        data-book="{{ b.slug }}" data-chapter="{{ ch.index }}">
+  <form method="dialog" class="report-form">
+    <div class="ch-dialog-head"><h2 id="report-title">Hata bildir</h2>
+      <button type="button" class="icon-button" data-close aria-label="Kapat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <p class="small muted">Bölüm {{ ch.index }}, <span data-report-where>paragraf</span>. Bir yeri seçip bildirirsen o kısım alıntılanır.</p>
+    <blockquote class="quote" data-report-quote></blockquote>
+    <fieldset class="kind-pick"><legend class="small muted">Ne yanlış?</legend>
+      {% for k, label in REPORT_KINDS.items() %}<label><input type="radio" name="tur" value="{{ k }}"{% if loop.first %} checked{% endif %}><span>{{ label }}</span></label>{% endfor %}
+    </fieldset>
+    <label class="small" for="report-note">Doğrusu ya da notun (isteğe bağlı)</label>
+    <textarea id="report-note" rows="3" maxlength="1000" data-report-note placeholder="Ör: &quot;Ağabey&quot; olmalı; burada bir paragraf eksik"></textarea>
+    <p class="error small" data-report-error hidden></p>
+    <div class="form-row"><span></span><button type="button" class="button small-button" data-report-send>Gönder</button></div>
+  </form>
+</dialog>
 
 <dialog class="ch-dialog" aria-labelledby="ch-dialog-title" data-list-url="{{ url_for('chapter_list', slug=b.slug) }}"
         data-read-base="{{ url_for('book', slug=b.slug) }}" data-current="{{ ch.index }}">

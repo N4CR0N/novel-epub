@@ -435,3 +435,56 @@ def test_author_finished_books_get_a_completed_badge(tmp_path):
     html = c.get("/kitaplar").get_data(as_text=True)
     assert html.count('class="done-badge"') == 1  # yalnız yazarın bitirdiği (çevirimiz yarım olsa da)
     assert 'class="done-badge"' in c.get("/kitap/ornek-suren").get_data(as_text=True)
+
+
+def test_error_reports_feedback_and_admin(client, tmp_path):
+    login(client)
+    r = client.post("/api/hata", json={"kitap": "ornek-suren", "bolum": 2, "paragraf": 1, "tur": "ceviri",
+                                       "alinti": "Lorem paragraf 2.", "not": "Ağabey olmalı"})
+    assert r.get_json() == {"ok": True}
+    assert client.post("/api/hata", json={"kitap": "ornek-suren", "bolum": 2, "tur": "yok"}).status_code == 400
+    assert 'id="p1"' in client.get("/kitap/ornek-suren/2").get_data(as_text=True)
+    page = client.post("/geri-bildirim", data={"konu": "kitap", "mesaj": "Lorem kitabını çevirin"}).get_data(as_text=True)
+    assert "Mesajın ulaştı" in page and "Lorem kitabını çevirin" in page and "Bekliyor" in page
+    assert client.get("/yonetim").status_code == 403  # yönetici değil
+    from novel_epub.community import Community
+    Community(tmp_path / "veri" / "topluluk.db").set_admin("okur")
+    admin = client.get("/yonetim").get_data(as_text=True)
+    assert "Ağabey olmalı" in admin and "Lorem paragraf 2." in admin and 'class="nav-count">2<' in admin
+    fid = Community(tmp_path / "veri" / "topluluk.db").feedback()[0]["id"]
+    client.post(f"/yonetim/geri/{fid}", data={"yanit": "Sıraya ekledim"})
+    assert "Sıraya ekledim" in client.get("/geri-bildirim").get_data(as_text=True)
+    client.post("/yonetim/kullanici", data={"ad": "arkadas"})
+    page = client.get("/yonetim?sekme=kullanicilar").get_data(as_text=True)
+    assert "arkadas</strong> eklendi" in page
+    pw = page.split("<code>")[1].split("</code>")[0]
+    assert site.Users(tmp_path / "veri" / "kullanicilar.json").check("arkadas", pw)
+
+
+def test_author_page_and_error_pages(tmp_path):
+    lib = tmp_path / "kutuphane"
+    _book(lib, "ornek-tamam", "Tamam Kitap", 3, 3, active=False)
+    _book(lib, "ornek-suren", "Süren Kitap", 10, 4)
+    site.Users(tmp_path / "veri" / "kullanicilar.json").add("okur", "gizli-sifre")
+    (tmp_path / "veri" / "kaynak-puan.json").write_text(json.dumps({"ornek-tamam": {"t": 9e9, "v": 9, "info": {
+        "authors": ["Ipsum", "伊普"], "status": "Completed", "updated_year": 2021, "more": ["Tamam Kitap", "Başka Lorem"]}}}))
+    c = site.create_app(lib, tmp_path / "veri").test_client()
+    login(c)
+    book = c.get("/kitap/ornek-tamam").get_data(as_text=True)
+    assert 'href="/yazar/Ipsum"' in book and "2021 civarında" in book
+    page = c.get("/yazar/Ipsum").get_data(as_text=True)
+    assert "Tamam Kitap" in page and "Süren Kitap" in page and "Başka Lorem" in page  # ikisi de Ipsum'un
+    assert c.get("/yazar/Yok").status_code == 404
+    nf = c.get("/olmayan-sayfa")
+    assert nf.status_code == 404 and "Burada bir şey yok" in nf.get_data(as_text=True)
+    assert c.get("/api/olmayan").get_json() == {"error": 404}
+
+
+def test_parse_info_more_books_and_year():
+    html = ('<h3 class="tit">Same Author</h3> </div> <ul class="ul-list6"><li><a href="/novel/a" class="con" title="Lorem A">'
+            'Lorem A</a></li><li><a href="/novel/b" class="con" title="Lorem B">Lorem B</a></li></ul>'
+            '<span class="lastupdate">[ Updated 5 years ago ]</span>')
+    info = site.parse_info(html)
+    assert info["more"] == ["Lorem A", "Lorem B"] and info["updated_year"] <= 2022
+    nf = '<h4>More From Author</h4></div> <div class="row"><h3> <a href="/x.html" title="Lorem X">Lorem X</a> </h3></div><div class="list list-side">'
+    assert site.parse_info(nf)["more"] == ["Lorem X"]

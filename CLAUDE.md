@@ -13,7 +13,7 @@ Depo herkese açık (MIT lisansı): gizli bilgi, kişisel bilgi, sunucu adresi a
 - `gelistir.bat` (Windows): .venv kurar, uygulamayı **kaynak koddan** pencerede açar. Kod değişince pencereyi kapat-aç.
 - Elle: `python -m venv .venv && .venv\Scripts\pip install -r requirements.txt pywebview pytest`, sonra
   `.venv\Scripts\python uygulama.py` (pencere) ya da `python -m novel_epub` (tarayıcıda, 127.0.0.1:5000).
-- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 154 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
+- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 157 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
 - Veri klasörü: exe/kaynak klasöründe `kutuphane/` varsa orası; yoksa `Belgeler\Novel EPUB` (eski sürüm) varsa o, yoksa
   `Belgeler\WebNovel Downloader & Translator` (`NOVEL_EPUB_HOME` ile değişir).
   İçinde: `kutuphane/<kaynak>-<kitap>/` (ham/, ceviri[-dil]/, ceviri_eski/, sozluk[-dil].json, hafiza[-dil].json,
@@ -172,6 +172,15 @@ Aynı kitaba ikinci iş açılmaz (409 + süren işin id'si; `pipeline._ACTIVE_B
   (VAPID ES256, içeriksiz dürtü; SW metni `/api/bildirimler`'den alır; yalnız bilinen push servislerine `push_endpoint_ok`),
   `calistir` 15 dk'da bir `notify_round` (favoriler + okuyor; ilk görüşte yalnız kaydeder, kitap başına 6 saatte bir),
   zil simgesi + `/bildirimler`. `[hidden]` her yerde `display: none !important`.
+  Hata bildirimi: okuyucuda seçili metin ya da bayrak → `/api/hata` (`reports`, tür `REPORT_KINDS`, paragraf `#pN`);
+  geri bildirim `/geri-bildirim` (`feedback`, yönetici yanıtı kullanıcıya görünür); `/yonetim` (yönetici): hatalar,
+  geri bildirimler, kullanıcı ekleme (şifre bir kez gösterilir). Yazar sayfası `/yazar/<ad>` (kitaplıktakiler + kaynakta
+  "Same Author/More From Author" adları, `INFO_VERSION` artınca künye yeniden çekilir); künyede `updated_year`
+  ("Updated N years ago" → tamamlanmış eserde yaklaşık bitiş yılı). 404/403/400/500 sayfaları (`error.html`, /api altında JSON).
+  Çevrimdışı kayıt 10/25/50/100/hepsi (en çok 300; reklamla kilit açma istendi, yapılmadı: telifli eserin çevirisinden
+  gelir sağlamak + reklam ağları bunu yasaklıyor). Sesli okumada sesler kaliteye göre sıralı (Natural/Neural > Online/
+  network/Gelişmiş > Google > cihaz) + ton; cihaza göre daha doğal ses ipucu. `html { scrollbar-gutter: stable }` (kısa/
+  uzun sayfada başlık kaymasın). Üretimde waitress (`requirements-site.txt`), `--guvenli` ile HSTS.
   CSRF: `Sec-Fetch-Site` (yoksa Origin); Referrer-Policy `same-origin` (no-referrer formlarda Origin: null yapıyordu).
   Durağan dosyalar `asset()` ile `?v=<mtime>` ekli (eski CSS önbellekte kalmasın). Ana sayfa: kaldığın yer / öne çıkan kitap, sayılar, çevirmenin seçimi, son güncellenenler, yanda En popüler + Son yorumlar + Türler (altında Çevirisi tamamlananlar / devam edenler kutuları).
   Sunucuda `novel-site.service` (127.0.0.1:8095, `--onek /kitap`), Cloudflare tüneline yalnız `/kitap` yolu kuralı eklendi (yedek: `/etc/cloudflared/config.yml.bak-kitap-*`); kullanıcı `said`.

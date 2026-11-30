@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Yönetim | Kitaplık{% endblock %}
+{% block main %}
+<section class="block first admin-page">
+  <h1>Yönetim</h1>
+  <nav class="tabs" aria-label="Yönetim bölümleri">
+    <a href="{{ url_for('admin_page', sekme='hatalar') }}"{% if tab == 'hatalar' %} aria-current="page"{% endif %}>Hata bildirimleri <span class="muted">{{ counts.reports }}</span></a>
+    <a href="{{ url_for('admin_page', sekme='geri') }}"{% if tab == 'geri' %} aria-current="page"{% endif %}>Geri bildirimler <span class="muted">{{ counts.feedback }}</span></a>
+    <a href="{{ url_for('admin_page', sekme='kullanicilar') }}"{% if tab == 'kullanicilar' %} aria-current="page"{% endif %}>Kullanıcılar <span class="muted">{{ users|length }}</span></a>
+  </nav>
+
+  {% if tab == 'hatalar' %}
+  <p class="small"><a href="{{ url_for('admin_page', sekme='hatalar') }}">Açık olanlar</a> · <a href="{{ url_for('admin_page', sekme='hatalar', durum='duzeltildi') }}">Düzeltilenler</a> · <a href="{{ url_for('admin_page', sekme='hatalar', durum='kapali') }}">Kapatılanlar</a></p>
+  {% if reports %}
+  <ol class="admin-list">
+    {% for r in reports %}
+    <li>
+      <p class="small"><span class="tag">{{ kinds.get(r.kind, r.kind) }}</span>
+        <a href="{{ url_for('read', slug=r.slug, index=r.chapter) }}#p{{ r.para }}"><strong>{{ titles.get(r.slug, r.slug) }}</strong>, Bölüm {{ r.chapter }}, paragraf {{ r.para }}</a>
+        <span class="muted">· {{ r.user }} · {{ ago(r.t) }}</span></p>
+      {% if r.quote %}<blockquote class="quote">{{ r.quote }}</blockquote>{% endif %}
+      {% if r.note %}<p class="comment-text">{{ r.note }}</p>{% endif %}
+      {% if r.status == 'acik' %}
+      <form method="post" action="{{ url_for('admin_report', rid=r.id) }}" class="row-actions">
+        <button type="submit" name="durum" value="duzeltildi" class="button small-button">Düzeltildi</button>
+        <button type="submit" name="durum" value="kapali" class="text-button">Kapat</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}<p class="empty">Bu listede bildirim yok.</p>{% endif %}
+
+  {% elif tab == 'geri' %}
+  {% if feedback %}
+  <ol class="admin-list">
+    {% for f in feedback %}
+    <li>
+      <p class="small"><span class="tag">{{ topics.get(f.topic, f.topic) }}</span> <strong>{{ f.user }}</strong> <span class="muted">{{ ago(f.t) }}</span>
+        <span class="status-tag s-{{ f.status }}">{{ {'acik': 'Bekliyor', 'yanitlandi': 'Yanıtlandı', 'kapali': 'Kapandı'}[f.status] }}</span></p>
+      <p class="comment-text">{{ f.body }}</p>
+      {% if f.reply %}<div class="reply-note"><strong>Yanıtın</strong><p class="comment-text">{{ f.reply }}</p></div>{% endif %}
+      {% if f.status == 'acik' %}
+      <form method="post" action="{{ url_for('admin_feedback', fid=f.id) }}" class="row-actions stack">
+        <textarea name="yanit" rows="2" maxlength="2000" placeholder="Yanıt yaz (boş bırakıp Kapat'a basabilirsin)" aria-label="Yanıt"></textarea>
+        <div class="form-row"><button type="submit" name="kapat" value="1" class="text-button" formnovalidate>Yanıtsız kapat</button>
+          <button type="submit" class="button small-button">Yanıtla</button></div>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}<p class="empty">Geri bildirim yok.</p>{% endif %}
+
+  {% else %}
+  {% if new_user %}
+    {% if new_user.error %}<p class="error">{{ new_user.error }}</p>
+    {% else %}<div class="new-user" role="status"><strong>{{ new_user.name }}</strong> eklendi. Şifresi: <code>{{ new_user.password }}</code>
+      <p class="small muted">Bu şifre yalnız bir kez gösterilir; kişiye ilet.</p></div>{% endif %}
+  {% endif %}
+  <form method="post" action="{{ url_for('admin_add_user') }}" class="inline-form">
+    <label for="yeni-ad" class="sr">Kullanıcı adı</label>
+    <input id="yeni-ad" name="ad" placeholder="Yeni kullanıcı adı" required maxlength="30" autocomplete="off">
+    <button type="submit" class="button small-button">Kullanıcı ekle</button>
+  </form>
+  <ul class="user-list">
+    {% for u in users %}<li><a href="{{ url_for('profile', name=u) }}">{% with who=u, big=False %}{% include "_avatar.html" %}{% endwith %}{{ u }}</a></li>{% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endblock %}

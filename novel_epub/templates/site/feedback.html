@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Geri bildirim | Kitaplık{% endblock %}
+{% block main %}
+<section class="block first feedback-page">
+  <h1>Geri bildirim</h1>
+  <p class="muted">Öneri, sitede gördüğün bir hata ya da çevrilmesini istediğin kitap: yaz, okuyorum. Bölümdeki çeviri hatalarını okurken <strong>Hata bildir</strong> düğmesiyle doğrudan o paragrafa bildirebilirsin.</p>
+  <form method="post" class="feedback-form">
+    <label for="konu">Konu</label>
+    <select id="konu" name="konu">
+      {% for k, label in topics.items() %}<option value="{{ k }}"{% if request.args.get('konu') == k %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <label for="mesaj">Mesajın</label>
+    <textarea id="mesaj" name="mesaj" rows="5" maxlength="3000" required placeholder="Ne gördün, ne istersin?"></textarea>
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    {% if sent %}<p class="ok" role="status">{{ sent }}</p>{% endif %}
+    <button type="submit" class="button">Gönder</button>
+  </form>
+  {% if items %}
+  <h2 class="sub-head">Gönderdiklerin</h2>
+  <ol class="feedback-list">
+    {% for f in items %}
+    <li>
+      <p class="small"><span class="tag">{{ topics.get(f.topic, f.topic) }}</span> <span class="muted">{{ ago(f.t) }}</span>
+        <span class="status-tag s-{{ f.status }}">{{ {'acik': 'Bekliyor', 'yanitlandi': 'Yanıtlandı', 'kapali': 'Kapandı'}[f.status] }}</span></p>
+      <p class="comment-text">{{ f.body }}</p>
+      {% if f.reply %}<div class="reply-note"><strong>Yanıt</strong><p class="comment-text">{{ f.reply }}</p></div>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+</section>
+{% endblock %}
