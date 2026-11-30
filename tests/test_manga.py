@@ -166,6 +166,10 @@ def test_manga_home_book_and_reader(client):
     assert client.get("/manga-yama/lorem-manga/1/001-00.webp").mimetype == "image/webp"
     assert client.get("/manga-yama/lorem-manga/1/..%2Fx.webp").status_code == 404
     assert "Eski" in client.get("/manga/lorem-manga/2").get_data(as_text=True)  # eski biçim de açılır
+    assert html.count('class="chapter-nav') == 1  # üstte bölüm çubuğu yok, yalnız sonda (+ yüzen çubuk)
+    fresh = client.get("/api/manga-sayfalar/lorem-manga/1").get_json()
+    assert fresh["a.jpg"]["full"].endswith("/ch-1/a.jpg")
+    assert client.get("/api/manga-sayfalar/lorem-manga/9").status_code == 404
     rows = client.get("/api/manga-bolumler/lorem-manga").get_json()
     assert rows[0] == [1, "Bölüm 1", 1] and rows[2] == [3, "Bölüm 3", 0]
     assert client.get("/manga/lorem-manga/3").status_code == 404  # çevrilmemiş

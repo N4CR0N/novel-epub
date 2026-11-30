@@ -28,6 +28,28 @@
     if (img.complete && img.naturalWidth) fitAll(img.parentElement);
     else img.addEventListener("load", function () { fitAll(img.parentElement); });
   });
+  // Görsel açılmazsa (MangaDex adresinin süresi doldu ya da o sunucu düştü): taze adresle bir kez, olmazsa küçük
+  // (data-saver) sürümüyle bir kez daha dene.
+  var fresh = null;
+  function links() {
+    if (!fresh) fresh = fetch(art.dataset.pages, { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; });
+    return fresh;
+  }
+  art.querySelectorAll(".page-img").forEach(function (img) {
+    img.addEventListener("error", function () {
+      var tries = Number(img.dataset.tries || "0");
+      if (tries >= 2) { img.classList.add("broken"); return; }
+      img.dataset.tries = String(tries + 1);
+      if (tries === 1) fresh = null;  // ikinci denemede adresleri yeniden iste
+      links().then(function (map) {
+        var m = map[img.dataset.file];
+        if (!m) { img.classList.add("broken"); return; }
+        var next = tries === 0 ? m.full : (m.saver || m.full);
+        img.src = next + (next === img.src ? (next.indexOf("?") < 0 ? "?" : "&") + "r=" + Date.now() : "");
+      });
+    });
+  });
   var rt = null;
   window.addEventListener("resize", function () { clearTimeout(rt); rt = setTimeout(function () { fitAll(); }, 120); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitAll(); });

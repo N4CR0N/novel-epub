@@ -700,10 +700,10 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     mstore = MangaStore(Path(manga_root) if manga_root else Path(library).resolve().parent / "kutuphane-manga")
     page_cache: dict[str, tuple[float, dict]] = {}
 
-    def manga_pages_for(chapter_id: str) -> dict:
-        """Bölüm sayfalarının görsel adresleri (MangaDex; 10 dakika önbellek)."""
+    def manga_pages_for(chapter_id: str, fresh: bool = False) -> dict:
+        """Bölüm sayfalarının görsel adresleri (MangaDex at-home; adresler ~15 dk geçerli, 4 dakika önbellek)."""
         hit = page_cache.get(chapter_id)
-        if hit and time.time() - hit[0] < 600:
+        if hit and not fresh and time.time() - hit[0] < 240:
             return hit[1]
         if manga_pages:
             got = manga_pages(chapter_id)
@@ -1277,12 +1277,27 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
             if items is None:  # eski biçim: yalnız kutu
                 items = [{**b, "area": [b["box"][0] / 10, b["box"][1] / 10, (b["box"][2] - b["box"][0]) / 10,
                                         (b["box"][3] - b["box"][1]) / 10]} for b in p.get("bubbles") or []]
-            pages.append({"url": url_of.get(p["file"], ""), "items": items})
+            pages.append({"url": url_of.get(p["file"], ""), "file": p["file"], "items": items})
         done = sorted(mstore.translated(slug))
         prev_i = max((i for i in done if i < index), default=None)
         next_i = min((i for i in done if i > index), default=None)
         return render_template("manga_read.html", m=m, slug=slug, ch=data, pages=pages, prev_i=prev_i, next_i=next_i,
                                missing=not url_of, ready_made=data.get("source") == "tr", nav="manga")
+
+    @app.get("/api/manga-sayfalar/<slug>/<int:index>")
+    def manga_page_links(slug: str, index: int):
+        """Okuyucuda bir görsel açılmazsa (adresin süresi dolmuş ya da sunucu düşmüş) taze adresler."""
+        data = mstore.load(slug, index) if mstore.meta(slug) else None
+        if not data:
+            abort(404)
+        try:
+            links = manga_pages_for(data["chapter_id"], fresh=True)
+        except Exception:
+            return jsonify(error="MangaDex'e ulaşılamadı"), 502
+        files = links.get("files") or []
+        saver = links.get("saver") or []
+        return jsonify({f: {"full": full, "saver": saver[i] if i < len(saver) else ""}
+                        for i, (f, full) in enumerate(zip(files, links.get("full") or []))})
 
     @app.get("/manga-yama/<slug>/<int:index>/<name>")
     def manga_patch(slug: str, index: int, name: str):

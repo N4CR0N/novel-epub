@@ -850,6 +850,7 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 .mpage { position: relative; margin: 0 auto .4rem; line-height: 0; }
 .mpage .page-img { display: block; width: 100%; height: auto; background: var(--surface); min-height: 20rem; }
 .mpage .page-img[src] { min-height: 0; }
+.mpage .page-img.broken { min-height: 6rem; }
 .mpage .patch { position: absolute; display: block; pointer-events: none; }
 /* Türkçe dizgi: renk/kontur/açı özgünden; boy JS ile özgün boydan başlayıp alana sığana dek küçülür (taşmaz) */
 .mpage .tx { position: absolute; display: flex; align-items: center; justify-content: center; overflow: hidden;
@@ -870,6 +871,5 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 .mpage .it.peek .tx, .mpage .it.peek .patch, .overlay-off .mpage .tx, .overlay-off .mpage .patch { opacity: 0; }
 .overlay-off .mpage .tx { pointer-events: none; }
 .manga-note { max-width: 54rem; margin: 0 auto .6rem; padding: 0 1rem; }
-.manga-reading .chapter-nav.top { padding-top: 1rem; padding-bottom: .5rem; }
 .manga-reading .top-tools .settings-toggle[aria-pressed="true"] { background: var(--link); color: var(--on-link); }
 @media (max-width: 40rem) { .mode-switch { padding: .4rem .7rem; font-size: .82rem; } }
