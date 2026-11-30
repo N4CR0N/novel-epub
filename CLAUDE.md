@@ -167,7 +167,9 @@ Aynı kitaba ikinci iş açılmaz (409 + süren işin id'si; `pipeline._ACTIVE_B
   gün serisi, son 30 gün, türler; `Europe/Istanbul`). Kitap sayfası: "Karakterler ve terimler" (`/api/rehber/<slug>`:
   sozluk.json + hafiza.json karakterleri, notlar spoiler gizli). Yorumda emoji ve resim/GIF (`/yorum-resim/`, sihirli bayttan
   tür, ≤3 MB; CSP img-src `blob:` önizleme için). Sesli okuma (Web Speech, paragraf paragraf, hız/ses, bölüm bitince
-  sonrakine; 2026-12-01'den beri sunucu sesleri: `tts.py` — Gemini TTS (Kore/Aoede kadın, Charon/Puck erkek; en doğal,
+  sonrakine; 2026-12-01'den beri sunucu sesleri: `tts.py` — Google Cloud TTS (Chirp 3 HD + WaveNet, liste API'den;
+  `.google_tts_key`), Azure Emel/Ahmet Neural (`.azure_tts_key`: anahtar + bölge satırı) — anahtar gelince görünür; kullanıcı
+  Gemini/Piper seslerini "çok kötü" buldu (Android Chrome Türkçede tek cihaz sesi veriyor, tr-tr-x-*-network seçilemiyor) —, Gemini TTS (Kore/Aoede kadın, Charon/Puck erkek; en doğal,
   ücretsiz kotası sınırlı, ≤1400 karakterlik parçalar, 429'da 1 saat Piper'a düşer) + Piper (Fettah/Fahrettin/DFKI erkek, CC0
   veri, sınırsız, modeller `/var/lib/devspace-mcp/piper`), ffmpeg ile MP3, `site-veri/ses/` önbelleği (800 MB, eskiler
   silinir); `/api/sesler`, `/api/ses/<slug>/<n>/<başlangıç>?ses=` (X-Son = parçanın son paragrafı, X-Ses = kullanılan

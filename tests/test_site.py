@@ -503,6 +503,9 @@ def test_server_voices_read_chapter_in_chunks_and_fall_back_when_quota_ends(tmp_
             return [{"id": "gemini-kore", "label": "Kore", "kind": "gemini", "ok": True},
                     {"id": "piper-fettah", "label": "Fettah", "kind": "piper", "ok": True}]
 
+        def voice(self, vid):
+            return tts.VOICES.get(vid)
+
         def chunk_size(self, voice):
             return tts.CHUNK[tts.VOICES[voice][0]]
 
@@ -534,3 +537,19 @@ def test_chunking_keeps_whole_paragraphs():
     texts = ["a" * 500, "b" * 500, "c" * 500, "d"]
     assert chunk(texts, 0, 1100) == (1, "a" * 500 + "\n\n" + "b" * 500)
     assert chunk(texts, 0, 1)[0] == 0 and chunk(texts, 3, 1400) == (3, "d")
+
+
+def test_google_and_azure_voices_appear_only_with_keys(tmp_path, monkeypatch):
+    from novel_epub import tts
+
+    monkeypatch.chdir(tmp_path)
+    for k in ("GEMINI_API_KEY", "GOOGLE_TTS_KEY", "AZURE_TTS_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    sp = tts.Speech(tmp_path / "ses", piper_dir=tmp_path)
+    assert sp.available() == []
+    (tmp_path / ".azure_tts_key").write_text("uydurma-anahtar\nnortheurope\n")
+    assert [v["id"] for v in sp.available()] == ["azure-emel", "azure-ahmet"]
+    assert sp.azure_key() == ("uydurma-anahtar", "northeurope") and sp.chunk_size("azure-emel") == 1400
+    sp._google_list = (__import__("time").time(), {"google-tr-TR-Chirp3-HD-Kore": ("google", "tr-TR-Chirp3-HD-Kore", "Kore")})
+    monkeypatch.setenv("GOOGLE_TTS_KEY", "uydurma")
+    assert sp.available()[0]["id"] == "google-tr-TR-Chirp3-HD-Kore"
