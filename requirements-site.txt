@@ -3,3 +3,5 @@ flask
 waitress
 cryptography
 curl_cffi
+numpy
+opencv-python-headless

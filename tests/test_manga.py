@@ -30,10 +30,9 @@ def test_multimodal_message_parts_for_each_provider():
     assert llm._parts(content, "openai")[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
 
 
-def test_translate_chapter_keeps_boxes_glossary_and_skips_bad_models(tmp_path, monkeypatch):
+def test_translate_chapter_keeps_boxes_glossary_and_skips_bad_models(tmp_path):
     store = manga.MangaStore(tmp_path)
     store.save_meta("lorem", {"id": MID, "title": "Lorem", "chapters": []})
-    monkeypatch.setattr(manga, "_get", lambda url, *a, **k: b"\xff\xd8\xff" + b"0" * 10)
     calls = []
 
     class Quota(Exception):
@@ -44,22 +43,78 @@ def test_translate_chapter_keeps_boxes_glossary_and_skips_bad_models(tmp_path, m
         if model == "gemini/bitti":
             raise Quota("quota exhausted")
         n = sum(1 for p in messages[0]["content"] if p["type"] == "image")
-        return _reply({"pages": [{"page": i + 1, "items": [{"box": [100, 100, 200, 300], "text": "Lorem",
-                                                            "tr": f"Türkçe {i}", "kind": "balon"},
-                                                           {"box": [5, 5, 1, 1], "text": "x", "tr": "bozuk"}]}
-                                 for i in range(n)],
-                       "terms": [{"src": "Ipsum", "tr": "İpsum"}]})
+        return _reply({"pages": [{"page": i + 1, "skip": i == 0, "items": [
+            {"box": [100, 100, 200, 300], "text": "Lorem", "tr": f"Türkçe {i}", "kind": "balon", "color": "#000000",
+             "italic": True, "angle": 99},
+            {"box": [5, 5, 1, 1], "text": "x", "tr": "bozuk"},
+            {"box": [900, 100, 950, 300], "text": "discord.gg/lorem", "tr": "", "kind": "kredi"}]} for i in range(n)],
+            "terms": [{"src": "Ipsum", "tr": "İpsum"}]})
 
     links = {"files": [f"{i}.jpg" for i in range(6)], "saver": [f"https://ornek.test/s/{i}.jpg" for i in range(6)],
-             "full": []}
+             "full": [f"https://ornek.test/f/{i}.jpg" for i in range(6)]}
     data = manga.translate_chapter(store, "lorem", {"index": 1, "number": "1", "id": "ch-1"},
                                    ["gemini/bitti", "gemini/iyi"], complete=complete, fetch=lambda cid: links,
-                                   log=lambda *a: None)
+                                   log=lambda *a: None, get=lambda u: b"\xff\xd8\xff" + b"0" * 10)
     assert [p["file"] for p in data["pages"]] == links["files"]
-    assert all(len(p["bubbles"]) == 1 and p["bubbles"][0]["box"] == [100, 100, 200, 300] for p in data["pages"])
-    assert data["model"] == "gemini/iyi" and store.translated("lorem") == {1}
+    assert data["pages"][0]["skip"] and data["pages"][4]["skip"] and not data["pages"][1]["skip"]
+    items = data["pages"][1]["items"]
+    assert [it["kind"] for it in items] == ["balon", "kredi"]  # bozuk kutu atıldı, künye silinmek üzere tutuldu
+    assert items[0]["box"] == [100, 100, 200, 300] and items[0]["italic"] and items[0]["angle"] == 60
+    assert items[0]["area"] == [10, 10, 10, 20] and items[1]["tr"] == ""
+    assert data["model"] == "gemini/iyi" and data["v"] == 2 and store.translated("lorem") == {1}
     assert store.glossary("lorem") == {"Ipsum": "İpsum"}
     assert calls.count("gemini/bitti") == 2  # kota: her pakette tek deneme, beklemeden sıradakine
+
+
+def test_ready_made_turkish_chapter_passes_or_fails_quality_check(tmp_path):
+    store = manga.MangaStore(tmp_path)
+    store.save_meta("lorem", {"id": MID, "title": "Lorem", "chapters": []})
+    links = {"files": [f"{i}.jpg" for i in range(8)], "saver": [f"s/{i}" for i in range(8)], "full": []}
+    ch = {"index": 3, "number": "3", "id": "en-3", "tr_id": "tr-3"}
+    get = lambda u: b"\xff\xd8\xff0"
+    good = lambda model, messages, **kw: _reply({"turkish": True, "score": 4, "credit_pages": [1, 5], "note": "iyi"})
+    data = manga.process_chapter(store, "lorem", ch, ["gemini/x"], log=lambda *a: None, complete=good,
+                                 fetch=lambda cid: links, get=get)
+    assert data["source"] == "tr" and data["chapter_id"] == "tr-3" and data["qc"]["score"] == 4
+    assert [p["skip"] for p in data["pages"]] == [True] + [False] * 6 + [True]  # örnek 1 = sayfa 0, örnek 5 = son sayfa
+
+    seen = []
+
+    def bad(model, messages, **kw):
+        seen.append(len([p for p in messages[0]["content"] if p["type"] == "image"]))
+        if len(seen) == 1:
+            return _reply({"turkish": True, "score": 2, "note": "çok hatalı"})
+        return _reply({"pages": [], "terms": []})
+
+    data = manga.process_chapter(store, "lorem", ch, ["gemini/x"], log=lambda *a: None, complete=bad,
+                                 fetch=lambda cid: links, get=get)
+    assert data.get("source") is None and data["chapter_id"] == "en-3"  # geçmedi: İngilizcesinden çevrildi
+
+
+def test_clean_page_erases_bubble_text_and_measures_style():
+    cv2 = pytest.importorskip("cv2")
+    import numpy as np
+    from novel_epub import manga_clean
+
+    img = np.full((600, 400, 3), 150, np.uint8)
+    cv2.randn(img, 150, 30)
+    cv2.ellipse(img, (200, 200), (120, 80), 0, 0, 360, (255, 255, 255), -1)
+    cv2.ellipse(img, (200, 200), (120, 80), 0, 0, 360, (0, 0, 0), 3)
+    cv2.putText(img, "LOREM", (130, 190), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 0), 3)
+    cv2.putText(img, "IPSUM", (130, 230), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 0), 3)
+    cv2.putText(img, "BAM", (150, 450), cv2.FONT_HERSHEY_SIMPLEX, 2, (20, 20, 220), 5)
+    blob = cv2.imencode(".png", img)[1].tobytes()
+    items = [{"box": [280, 300, 400, 700], "kind": "balon", "tr": "a", "lines": 2},
+             {"box": [680, 350, 770, 620], "kind": "efekt", "color": "#dc1414", "tr": "b"}]
+    out, patches, size = manga_clean.process_page(blob, items)
+    assert size == (400, 600) and len(patches) == 2
+    bal, efe = out
+    assert bal["lines"] == 2 and bal["color"] == "#000000" and 3.5 < bal["fs"] < 6.5
+    t, l, h, w = bal["area"]  # Türkçenin alanı balonun içinde, yazının alanından geniş
+    assert 20 < t and t + h < 47 and 20 < l and l + w < 80 and w > 40
+    patch = cv2.imdecode(np.frombuffer(patches[0], np.uint8), cv2.IMREAD_COLOR)
+    assert patch.min() > 200  # yazı silindi, balon beyazı kaldı
+    assert efe["color"] == "#dc1414" and efe["pi"] == 1
 
 
 @pytest.fixture()
@@ -70,13 +125,18 @@ def client(tmp_path):
     chapters = [{"index": i, "number": str(i), "id": f"ch-{i}", "title": ""} for i in range(1, 4)]
     store.save_meta("lorem-manga", {"id": MID, "title": "Lorem Manga", "authors": ["Ipsum"], "status": "ongoing",
                                     "genres": ["Action"], "description": "Lorem ipsum.", "chapters": chapters})
-    for i in (1, 2):
-        store.save("lorem-manga", {"index": i, "number": str(i), "chapter_id": f"ch-{i}", "title": "",
-                                   "pages": [{"file": "a.jpg", "bubbles": [{"box": [100, 200, 150, 400],
-                                                                             "text": "Lorem", "tr": "Merhaba",
-                                                                             "kind": "balon"}]}]})
+    store.save("lorem-manga", {"index": 1, "number": "1", "chapter_id": "ch-1", "title": "", "v": 2, "pages": [
+        {"file": "k.jpg", "skip": True, "items": []},
+        {"file": "a.jpg", "items": [{"box": [100, 200, 150, 400], "text": "Lorem", "tr": "Merhaba", "kind": "balon",
+                                     "area": [9, 19, 7, 22], "fs": 1.4, "color": "#111111", "patch": [10, 20, 5, 20],
+                                     "patch_file": "001-00.webp", "angle": 5}]}]})
+    (tmp_path / "kutuphane-manga" / "lorem-manga" / "yama" / "00001").mkdir(parents=True)
+    (tmp_path / "kutuphane-manga" / "lorem-manga" / "yama" / "00001" / "001-00.webp").write_bytes(b"RIFF0000WEBP")
+    store.save("lorem-manga", {"index": 2, "number": "2", "chapter_id": "ch-2", "title": "",
+                               "pages": [{"file": "a.jpg", "bubbles": [{"box": [100, 200, 150, 400],
+                                                                         "text": "Lorem", "tr": "Eski", "kind": "balon"}]}]})
     site.Users(tmp_path / "veri" / "kullanicilar.json").add("okur", "gizli-sifre")
-    pages = lambda cid: {"files": ["a.jpg"], "full": [f"https://uploads.mangadex.org/data/{cid}/a.jpg"]}
+    pages = lambda cid: {"files": ["k.jpg", "a.jpg"], "full": [f"https://uploads.mangadex.org/data/{cid}/{f}" for f in ("k.jpg", "a.jpg")]}
     app = site.create_app(lib, tmp_path / "veri", manga_pages=pages)
     app.config["TESTING"] = True
     c = app.test_client()
@@ -100,7 +160,14 @@ def test_manga_home_book_and_reader(client):
     html = r.get_data(as_text=True)
     assert "uploads.mangadex.org" in r.headers["Content-Security-Policy"]
     assert "https://uploads.mangadex.org/data/ch-1/a.jpg" in html and "Merhaba" in html
-    assert "/manga/lorem-manga/2" in html  # sonraki çevrilmiş bölüm
+    assert "ch-1/k.jpg" not in html  # künye sayfası gizli
+    assert "--c: #111111" in html and "--a: 5deg" in html and "/manga-yama/lorem-manga/1/001-00.webp" in html
+    assert "/manga/lorem-manga/2" in html and "data-open-chapters" in html  # sonraki bölüm, bölüm seçici
+    assert client.get("/manga-yama/lorem-manga/1/001-00.webp").mimetype == "image/webp"
+    assert client.get("/manga-yama/lorem-manga/1/..%2Fx.webp").status_code == 404
+    assert "Eski" in client.get("/manga/lorem-manga/2").get_data(as_text=True)  # eski biçim de açılır
+    rows = client.get("/api/manga-bolumler/lorem-manga").get_json()
+    assert rows[0] == [1, "Bölüm 1", 1] and rows[2] == [3, "Bölüm 3", 0]
     assert client.get("/manga/lorem-manga/3").status_code == 404  # çevrilmemiş
     assert client.get("/manga/yok").status_code == 404
     assert client.post("/api/manga-ilerleme", json={"manga": "lorem-manga", "bolum": 2}).status_code == 200
