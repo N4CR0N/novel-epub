@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="tr" data-theme="gece">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#112321">
+<title>{% block title %}Kitaplık{% endblock %}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Manrope:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="{{ url_for('static', filename='site.css') }}">
+<script src="{{ url_for('static', filename='theme.js') }}"></script>
+</head>
+<body class="{% block body_class %}{% endblock %}">
+{% block header %}
+<header class="top">
+  <a class="brand" href="{{ url_for('home') }}">Kitaplık</a>
+  <nav class="top-nav">
+    <button class="theme-toggle" type="button" data-theme-toggle aria-label="Açık ya da koyu tema">Tema</button>
+    <form method="post" action="{{ url_for('logout') }}"><button type="submit" class="link-button">Çıkış</button></form>
+  </nav>
+</header>
+{% endblock %}
+<main>{% block main %}{% endblock %}</main>
+</body>
+</html>

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}{{ b.title }} | Kitaplık{% endblock %}
+{% block main %}
+<article class="book">
+  <div class="book-head">
+    <span class="cover big">
+      <img src="{{ url_for('cover', slug=b.slug) }}" alt="" width="200" height="300">
+      <span class="seal{% if b.pct == 100 %} seal-full{% endif %}">{{ b|pct }}</span>
+    </span>
+    <div class="book-info">
+      <h1>{{ b.title }}</h1>
+      {% if b.author %}<p class="muted">{{ b.author }}</p>{% endif %}
+      <p class="book-state state-{{ b.status }}">
+        {%- if b.status == 'suruyor' %}Şu an çevriliyor, son bölüm {{ ago(b.last) }} eklendi
+        {%- elif b.status == 'tamam' %}Çevirisi tamamlandı
+        {%- elif b.status == 'yarim' %}Kuyrukta sırası gelince çevirisi sürecek
+        {%- else %}Çeviri sırası bekliyor{% endif -%}
+      </p>
+      <div class="bar"><span style="width: {{ b.pct }}%"></span></div>
+      <p class="small muted">{{ b.done|num }} / {{ b.total|num }} bölüm Türkçe</p>
+      <div class="actions">
+        {% if mine %}
+        <a class="button" href="{{ url_for('read', slug=b.slug, index=mine.chapter) }}">Devam et: Bölüm {{ mine.chapter }}</a>
+        {% elif first_ready %}
+        <a class="button" href="{{ url_for('read', slug=b.slug, index=first_ready) }}">Okumaya başla</a>
+        {% endif %}
+        {% if newest and b.status != 'tamam' %}
+        <a class="button ghost" href="{{ url_for('read', slug=b.slug, index=newest) }}">En yeni: Bölüm {{ newest }}</a>
+        {% endif %}
+      </div>
+      {% if b.genres %}<p class="genres small muted">{{ b.genres }}</p>{% endif %}
+    </div>
+  </div>
+
+  {% if b.description %}
+  <details class="about">
+    <summary>Tanıtım (sitedeki İngilizce metin)</summary>
+    <p>{{ b.description }}</p>
+  </details>
+  {% endif %}
+
+  <section class="chapters" data-search-url="{{ url_for('search', slug=b.slug) }}" data-read-base="{{ url_for('book', slug=b.slug) }}">
+    <div class="chapters-head">
+      <h2>Bölümler</h2>
+      <input type="search" class="chapter-search" placeholder="Bölüm ara: numara ya da başlık" aria-label="Bölüm ara">
+    </div>
+    <ol class="search-results" hidden></ol>
+    {% if pages > 1 %}
+    <nav class="pages" aria-label="Bölüm sayfaları">
+      {% if pages > 12 %}
+      {% if page > 1 %}<a href="?s={{ page - 1 }}">Önceki 100</a>{% endif %}
+      <select class="page-select" aria-label="Bölüm aralığı">
+        {% for p in range(1, pages + 1) %}
+        <option value="{{ p }}"{% if p == page %} selected{% endif %}>Bölüm {{ (p - 1) * page_size + 1 }}–{{ [p * page_size, b.total]|min }}</option>
+        {% endfor %}
+      </select>
+      {% if page < pages %}<a href="?s={{ page + 1 }}">Sonraki 100</a>{% endif %}
+      {% else %}
+      {% for p in range(1, pages + 1) %}
+      <a href="?s={{ p }}"{% if p == page %} aria-current="page"{% endif %}>{{ (p - 1) * page_size + 1 }}–{{ [p * page_size, b.total]|min }}</a>
+      {% endfor %}
+      {% endif %}
+    </nav>
+    {% endif %}
+    <ol class="chapter-list">
+      {% for c in chapters %}
+      <li{% if mine and mine.chapter == c.index %} class="here"{% endif %}>
+        {% if c.ready %}
+        <a href="{{ url_for('read', slug=b.slug, index=c.index) }}"><span class="num">{{ c.index }}</span>{{ c.title|short }}</a>
+        {% else %}
+        <span class="pending"><span class="num">{{ c.index }}</span>Henüz çevrilmedi</span>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+</article>
+<script src="{{ url_for('static', filename='book.js') }}"></script>
+{% endblock %}

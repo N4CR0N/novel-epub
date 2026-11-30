@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Giriş | Kitaplık{% endblock %}
+{% block body_class %}login-page{% endblock %}
+{% block header %}{% endblock %}
+{% block main %}
+<section class="login">
+  <h1>Kitaplık</h1>
+  <p class="muted">Çevrilmiş kitapların özel okuma odası.</p>
+  <form method="post" class="login-form">
+    <label>Ad<input name="ad" autocomplete="username" required autofocus></label>
+    <label>Şifre<input name="sifre" type="password" autocomplete="current-password" required></label>
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    <button type="submit" class="button">Giriş yap</button>
+  </form>
+</section>
+{% endblock %}

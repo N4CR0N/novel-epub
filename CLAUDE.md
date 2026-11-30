@@ -13,7 +13,7 @@ Depo herkese açık (MIT lisansı): gizli bilgi, kişisel bilgi, sunucu adresi a
 - `gelistir.bat` (Windows): .venv kurar, uygulamayı **kaynak koddan** pencerede açar. Kod değişince pencereyi kapat-aç.
 - Elle: `python -m venv .venv && .venv\Scripts\pip install -r requirements.txt pywebview pytest`, sonra
   `.venv\Scripts\python uygulama.py` (pencere) ya da `python -m novel_epub` (tarayıcıda, 127.0.0.1:5000).
-- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 124 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
+- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 129 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
 - Veri klasörü: exe/kaynak klasöründe `kutuphane/` varsa orası; yoksa `Belgeler\Novel EPUB` (eski sürüm) varsa o, yoksa
   `Belgeler\WebNovel Downloader & Translator` (`NOVEL_EPUB_HOME` ile değişir).
   İçinde: `kutuphane/<kaynak>-<kitap>/` (ham/, ceviri[-dil]/, ceviri_eski/, sozluk[-dil].json, hafiza[-dil].json,
@@ -126,6 +126,14 @@ Aynı kitaba ikinci iş açılmaz (409 + süren işin id'si; `pipeline._ACTIVE_B
   `templates/i18n.js`, `T()` ile; anahtarlar Türkçe metinler), geniş ekranda iki sütun, mobil uyumlu. Pencere açılışta
   büyütülür, boyutu `pencere.json`'da hatırlanır. README.md İngilizce (ana), README.tr.md Türkçe. `app.py` masaüstü penceresi + `--oz-test`. `history.py` PC tarayıcı geçmişi/yer işaretlerinden
   ve root'lu Android'den (adb + su) novel sitelerini bulma (yalnız yerel).
+
+## Okuma sitesi (sunucu)
+- `site.py` + `templates/site/`, `static/site/`: kitaplık klasörünü girişli bir web sitesi olarak sunar (kitaplık, çeviri
+  yüzdesi/durumu, kitap sayfası + 100'lük bölüm sayfaları + arama, okuyucu: tema/yazı boyutu/satır aralığı, kaldığın yer
+  sunucuda `site-veri/ilerleme.json`). **Herkese açık yapılmaz** (telifli eserlerin çevirisi; kullanıcı istedi, reddedildi):
+  her sayfa giriş ister, robots.txt + X-Robots-Tag noindex, CSP, giriş denemesi sınırı (IP başına 15 dk'da 8). Kullanıcı:
+  `python -m novel_epub.site kullanici-ekle <ad>`; çalıştırma `... calistir --onek /kitap --guvenli --sira kitaplar.txt`.
+  Kapaklar ilk istekte `site-veri/kapak/`'a indirilir, yoksa SVG yer tutucu.
 
 ## Android uygulaması (android/, dal: `android` → main'e alınınca sürümlere APK eklenir)
 - Chaquopy 17 (Python 3.12) + WebView: aynı Flask arayüzü telefonda 127.0.0.1'de (`novel_epub/android_main.py`
