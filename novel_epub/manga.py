@@ -253,15 +253,26 @@ def translate_pages(images: list[tuple[bytes, str]], glossary: dict, context: li
     for model in models:
         pid, _ = llm.split(model)
         key = os.environ.get(providers.ENV_KEYS.get(pid, ""), "") or None
-        try:
-            r = (complete or llm.completion)(model, [{"role": "user", "content": parts}], api_key=key, temperature=0.4,
-                                             max_tokens=8192, response_format={"type": "json_object"},
-                                             reasoning_effort="low" if pid == "gemini" else None)
-            raw = re.sub(r"^```(?:json)?|```$", "", (r.choices[0].message.content or "").strip()).strip()
-            data = json.loads(raw)
-        except Exception as e:  # sıradaki model
-            last = e
-            log(f"  {model}: {type(e).__name__}: {str(e)[:140]}")
+        data = None
+        for attempt in range(4):
+            try:
+                r = (complete or llm.completion)(model, [{"role": "user", "content": parts}], api_key=key,
+                                                 temperature=0.4, max_tokens=8192,
+                                                 response_format={"type": "json_object"},
+                                                 reasoning_effort="low" if pid == "gemini" else None)
+                raw = re.sub(r"^```(?:json)?|```$", "", (r.choices[0].message.content or "").strip()).strip()
+                data = json.loads(raw)
+                break
+            except Exception as e:
+                last = e
+                code = getattr(e, "status_code", 0) or 0
+                text = str(e)
+                log(f"  {model}: {type(e).__name__}: {text[:120]}")
+                quota = code == 429 and ("quota" in text.lower() or "exhausted" in text.lower())
+                if quota or code in (400, 401, 403, 404):
+                    break  # bu model olmaz: sıradakine geç
+                time.sleep(15 * (attempt + 1))  # yoğunluk (503) / geçici hata: biraz bekleyip yeniden
+        if data is None:
             continue
         pages: list[list[dict]] = [[] for _ in images]
         for page in data.get("pages") or []:
