@@ -79,13 +79,17 @@ def process_page(blob: bytes, items: list[dict], quality: int = 82) -> tuple[lis
         pad = int(max(6, 0.22 * max(bw, bh)))
         rx0, ry0, rx1, ry1 = max(0, bx0 - pad), max(0, by0 - pad), min(W, bx1 + pad), min(H, by1 + pad)
         reg = img[ry0:ry1, rx0:rx1]
-        # zemin: kutunun kenar şeridi (yazı kutunun ortasında olur)
-        ring = np.ones((by1 - by0, bx1 - bx0), bool)
-        t = max(2, min(bw, bh) // 6)
-        ring[t:-t, t:-t] = False
-        box_px = img[by0:by1, bx0:bx1][ring].reshape(-1, 3).astype(np.float32)
-        bg = np.median(box_px, axis=0) if len(box_px) else np.array([255, 255, 255], np.float32)
-        plain = len(box_px) > 0 and float((np.sqrt(((box_px - bg) ** 2).sum(axis=1)) < 40).mean()) > 0.72
+        # zemin: kutunun biraz genişletilmiş alanındaki en yaygın renk (yazı alanın küçük bir kısmıdır)
+        g = int(max(3, 0.08 * max(bw, bh)))
+        near = img[max(0, by0 - g):min(H, by1 + g), max(0, bx0 - g):min(W, bx1 + g)].reshape(-1, 3).astype(np.float32)
+        q = (near // 24).astype(np.int32)
+        codes = q[:, 0] * 10000 + q[:, 1] * 100 + q[:, 2]
+        vals, counts = np.unique(codes, return_counts=True)
+        top = vals[counts.argmax()]
+        bg = np.median(near[codes == top], axis=0)
+        dn = np.sqrt(((near - bg) ** 2).sum(axis=1))
+        plain = float((dn < 40).mean()) > 0.55
+        box_px = near[dn < 40]
         tcol, scol = _bgr(it.get("color", "")), _bgr(it.get("stroke", ""))
         if plain:
             ink = _dist(reg, bg) > 70
@@ -125,7 +129,11 @@ def process_page(blob: bytes, items: list[dict], quality: int = 82) -> tuple[lis
         ex0, ey0, ex1, ey1 = xs.min() + rx0, ys.min() + ry0, xs.max() + 1 + rx0, ys.max() + 1 + ry0
         # yazı boyu: satır şeritlerinden (büyük harf yüksekliği ≈ 0.72 em)
         runs = _lines(mask[ys.min():ys.max() + 1, xs.min():xs.max() + 1])
-        lines = len(runs) or int(it.get("lines") or 1)
+        try:
+            said = max(1, int(it.get("lines") or 1))
+        except (TypeError, ValueError):
+            said = 1
+        lines = max(len(runs), said)
         if runs:
             fs_px = float(np.median(runs)) / 0.72
             fs_px = min(fs_px, (ey1 - ey0) / lines * 1.05)
@@ -144,7 +152,7 @@ def process_page(blob: bytes, items: list[dict], quality: int = 82) -> tuple[lis
         full = np.zeros((H, W), bool)
         full[ry0:ry1, rx0:rx1] = dil
         masks.append((full, (ex0, ey0, ex1, ey1)))
-        if plain and float(np.std(box_px, axis=0).mean()) < 14:
+        if plain and len(box_px) and float(np.std(box_px, axis=0).mean()) < 14:
             clean[full] = bg.astype(np.uint8)
         else:
             sub = (slice(ry0, ry1), slice(rx0, rx1))
