@@ -134,6 +134,7 @@ Aynı kitaba ikinci iş açılmaz (409 + süren işin id'si; `pipeline._ACTIVE_B
   her sayfa giriş ister, robots.txt + X-Robots-Tag noindex, CSP, giriş denemesi sınırı (IP başına 15 dk'da 8). Kullanıcı:
   `python -m novel_epub.site kullanici-ekle <ad>`; çalıştırma `... calistir --onek /kitap --guvenli --sira kitaplar.txt`.
   Kapaklar ilk istekte `site-veri/kapak/`'a indirilir, yoksa SVG yer tutucu.
+  Sunucuda `novel-site.service` (127.0.0.1:8095, `--onek /kitap`), Cloudflare tüneline yalnız `/kitap` yolu kuralı eklendi (yedek: `/etc/cloudflared/config.yml.bak-kitap-*`); kullanıcı `said`.
 
 ## Android uygulaması (android/, dal: `android` → main'e alınınca sürümlere APK eklenir)
 - Chaquopy 17 (Python 3.12) + WebView: aynı Flask arayüzü telefonda 127.0.0.1'de (`novel_epub/android_main.py`
