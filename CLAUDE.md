@@ -13,7 +13,7 @@ Depo herkese açık (MIT lisansı): gizli bilgi, kişisel bilgi, sunucu adresi a
 - `gelistir.bat` (Windows): .venv kurar, uygulamayı **kaynak koddan** pencerede açar. Kod değişince pencereyi kapat-aç.
 - Elle: `python -m venv .venv && .venv\Scripts\pip install -r requirements.txt pywebview pytest`, sonra
   `.venv\Scripts\python uygulama.py` (pencere) ya da `python -m novel_epub` (tarayıcıda, 127.0.0.1:5000).
-- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 135 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
+- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 136 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
 - Veri klasörü: exe/kaynak klasöründe `kutuphane/` varsa orası; yoksa `Belgeler\Novel EPUB` (eski sürüm) varsa o, yoksa
   `Belgeler\WebNovel Downloader & Translator` (`NOVEL_EPUB_HOME` ile değişir).
   İçinde: `kutuphane/<kaynak>-<kitap>/` (ham/, ceviri[-dil]/, ceviri_eski/, sozluk[-dil].json, hafiza[-dil].json,
@@ -137,6 +137,7 @@ Aynı kitaba ikinci iş açılmaz (409 + süren işin id'si; `pipeline._ACTIVE_B
   sıralama güncel/oran/bölüm/ad/yeni; arama), `/listem` (okunanlar + `site-veri/liste.json` okuyacaklarım), ana sayfada
   son güncellenenler (kitap başına son bölüm + 24 saatte eklenen), türler, çevirisi sürenler/tamamlananlar.
   Kapaklar ilk istekte `site-veri/kapak/`'a indirilir, yoksa SVG yer tutucu.
+  Durağan dosyalar `asset()` ile `?v=<mtime>` ekli (eski CSS önbellekte kalmasın). Ana sayfa: öne çıkan (çevrilen) kitap, sayılar, son güncellenenler (kapaklı), en uzun çeviriler, türler.
   Sunucuda `novel-site.service` (127.0.0.1:8095, `--onek /kitap`), Cloudflare tüneline yalnız `/kitap` yolu kuralı eklendi (yedek: `/etc/cloudflared/config.yml.bak-kitap-*`); kullanıcı `said`.
 
 ## Android uygulaması (android/, dal: `android` → main'e alınınca sürümlere APK eklenir)
