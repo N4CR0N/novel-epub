@@ -151,7 +151,7 @@ Aynı kitaba ikinci iş açılmaz (409 + süren işin id'si; `pipeline._ACTIVE_B
   (`<dialog>`, `/api/bolumler/<slug>` → [[no, başlık, hazır]], `chapters.js`) / Sonraki; kitap sayfasında bütün bölümler
   sabit yükseklikte kendi içinde kayan kutuda (sayfa kaymaz, `overscroll-behavior: contain`), sağ üstte sıralama düğmesi.
   Türkçe tanıtım: `Synopses` (`site-veri/tanitim.json`, özgün metnin özetiyle; değişince yeniden), CLI
-  `python -m novel_epub.site tanitim --model "..."` (anahtar ortamdan; sunucuda `novel-tanitim.timer` günlük).
+  `python -m novel_epub.site tanitim --model "..."` (anahtar ortamdan; sunucuda şimdilik elle — günlük zamanlayıcı için kullanıcı onayı gerekli).
   Profil fotoğrafı: tarayıcıda 256 px kare JPG'ye küçültülüp `/profil/foto` (yalnız JPG, ≤400 KB) → `site-veri/avatar/`.
   Çevirmenin seçimi: yönetici (`python -m novel_epub.site yonetici-ekle <ad>`, `topluluk.db` admins) kitap sayfasından
   seçer + not; ana sayfada kartlar. Simge `static/site/logo.svg` (+ `_logo.html`): uygulama simgesinin yeşil sürümü.
