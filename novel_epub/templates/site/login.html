@@ -2,15 +2,32 @@
 {% block title %}Giriş | Kitaplık{% endblock %}
 {% block body_class %}login-page{% endblock %}
 {% block header %}{% endblock %}
+{% block footer %}{% endblock %}
 {% block main %}
-<section class="login">
-  <h1>Kitaplık</h1>
-  <p class="muted">Çevrilmiş kitapların özel okuma odası.</p>
-  <form method="post" class="login-form">
-    <label>Ad<input name="ad" autocomplete="username" required autofocus></label>
-    <label>Şifre<input name="sifre" type="password" autocomplete="current-password" required></label>
-    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-    <button type="submit" class="button">Giriş yap</button>
-  </form>
-</section>
+<div class="login-wrap">
+  <aside class="login-art" aria-hidden="true">
+    <div class="spines">
+      {% for h in [62, 80, 70, 92, 58, 86, 74, 66, 96, 72, 84, 60, 90, 76] %}<span style="height: {{ h }}%"></span>{% endfor %}
+    </div>
+    <p class="login-quote">Doğu'nun uzun romanları,<br>bölüm bölüm Türkçe.</p>
+  </aside>
+  <section class="login" aria-labelledby="login-title">
+    <a class="brand" href="{{ url_for('login') }}"><span class="brand-mark" aria-hidden="true">K</span>Kitaplık</a>
+    <h1 id="login-title">Okumaya devam et</h1>
+    <p class="muted">Hesabınla giriş yap; kaldığın bölüm seni bekliyor.</p>
+    <form method="post" class="login-form">
+      <label for="ad">Kullanıcı adı</label>
+      <input id="ad" name="ad" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+      <label for="sifre">Şifre</label>
+      <div class="password">
+        <input id="sifre" name="sifre" type="password" autocomplete="current-password" required>
+        <button type="button" class="reveal" data-reveal aria-controls="sifre" aria-pressed="false">Göster</button>
+      </div>
+      {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+      <button type="submit" class="button wide">Giriş yap</button>
+    </form>
+    <p class="small muted login-note">Hesabın yoksa site sahibinden davet iste.</p>
+  </section>
+</div>
+<script src="{{ asset('login.js') }}"></script>
 {% endblock %}

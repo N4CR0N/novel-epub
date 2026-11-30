@@ -165,3 +165,8 @@ def test_daily_new_chapter_count_comes_from_count_history_not_file_times(tmp_pat
     b = lib.book("ornek-suren")
     assert b["day"] == 3 and b["top"] == 4  # 25 saat önce 1, şimdi 4
     assert lib.recent()[0]["index"] == 4 and lib.recent()[0]["title"] == "Bölüm 4: Lorem"
+
+
+def test_static_files_are_versioned_so_browsers_do_not_keep_old_css(client):
+    html = client.get("/giris").get_data(as_text=True)
+    assert "site.css?v=" in html and "login.js?v=" in html

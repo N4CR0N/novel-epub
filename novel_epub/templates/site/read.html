@@ -45,5 +45,5 @@
   {% if next_i %}<a class="button" href="{{ url_for('read', slug=b.slug, index=next_i) }}" rel="next">Sonraki bölüm</a>
   {% else %}<span class="muted small">{% if b.status == 'tamam' %}Kitabın sonu{% else %}Sonraki bölüm henüz çevrilmedi{% endif %}</span>{% endif %}
 </nav>
-<script src="{{ url_for('static', filename='read.js') }}"></script>
+<script src="{{ asset('read.js') }}"></script>
 {% endblock %}
