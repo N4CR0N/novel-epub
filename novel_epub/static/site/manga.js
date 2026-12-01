@@ -46,7 +46,8 @@
       b.dataset.grown = "1";
       if (search(b, s, readable, hi)) return;
     }
-    b.classList.toggle("tight", !search(b, s, 5, readable));
+    // Balon gerçekten küçük: okunaklılığın altına inmeden yazı kutusundan biraz taşabilir (harf kesilmesin).
+    b.classList.toggle("tight", !search(b, s, 6, readable));
   }
   function fitAll(root) { (root || art).querySelectorAll(".tx").forEach(fit); }
   art.querySelectorAll(".page-img").forEach(function (img) {
