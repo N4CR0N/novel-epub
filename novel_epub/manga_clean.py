@@ -136,7 +136,8 @@ def _iou(a, b) -> float:
     return inter / union if union > 0 else 0.0
 
 
-def match_bubbles(boxes: list[tuple | None], cands: list[dict], W: int, H: int) -> dict[int, int]:
+def match_bubbles(boxes: list[tuple | None], cands: list[dict], W: int, H: int,
+                  far_ok: list[bool] | None = None) -> dict[int, int]:
     """Öğe → aday balon eşlemesi: önce örtüşenler (kutu ile balonun yazısı ya da balonun kendisi), sonra kutusu kayık
     olanlar en yakın boştaki adaya (yazı alanı benzer büyüklükte, sayfa köşegeninin %18'inden yakın)."""
     pairs = []
@@ -155,7 +156,7 @@ def match_bubbles(boxes: list[tuple | None], cands: list[dict], W: int, H: int) 
             dist = ((bc[0] - tc[0]) ** 2 + (bc[1] - tc[1]) ** 2) ** 0.5 / diag
             if over >= 0.08:
                 pairs.append((0, -over, i, j))
-            elif size_ok and dist < 0.18:
+            elif size_ok and dist < 0.18 and (far_ok is None or far_ok[i]):
                 pairs.append((1, dist, i, j))
     pairs.sort()
     got: dict[int, int] = {}
@@ -336,7 +337,12 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
             continue
         y0, x0, y1, x1 = it["box"]
         boxes.append((int(x0 * W / 1000), int(y0 * H / 1000), int(x1 * W / 1000), int(y1 * H / 1000)))
-    assigned = match_bubbles(boxes, cands, W, H)
+    # Kayık kutuyu uzaktaki bir balona taşımak yalnız kutunun kendisinde yazı yoksa: kutuda yazı varsa model doğru
+    # yeri göstermiştir (balonsuz anlatım, açık zemin), en yakın balon başka bir konuşmadır.
+    far_ok = []
+    for it, b in zip(items, boxes):
+        far_ok.append(b is not None and _free_text(img, b, [_bgr(it.get("color", "")), _bgr(it.get("stroke", ""))]) is None)
+    assigned = match_bubbles(boxes, cands, W, H, far_ok)
     for n_it, it in enumerate(items):
         o = {**it, "mcolor": it.get("color", ""), "mstroke": it.get("stroke", "")}  # modelin dediği (yeniden dizgi için)
         y0, x0, y1, x1 = it["box"]
