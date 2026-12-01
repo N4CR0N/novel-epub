@@ -104,17 +104,29 @@ def test_clean_page_erases_bubble_text_and_measures_style():
     cv2.putText(img, "IPSUM", (130, 230), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 0), 3)
     cv2.putText(img, "BAM", (150, 450), cv2.FONT_HERSHEY_SIMPLEX, 2, (20, 20, 220), 5)
     blob = cv2.imencode(".png", img)[1].tobytes()
-    items = [{"box": [280, 300, 400, 700], "kind": "balon", "tr": "a", "lines": 2},
-             {"box": [680, 350, 770, 620], "kind": "efekt", "color": "#dc1414", "tr": "b"}]
+    # model kutusu kayık (balonun sol üstüne doğru) + aynı balona ikinci parça + ses efekti + çizim üstü yazı
+    cv2.rectangle(img, (40, 520), (360, 590), (90, 60, 30), -1)
+    cv2.putText(img, "SIGN", (150, 570), cv2.FONT_HERSHEY_SIMPLEX, 1, (250, 250, 250), 3)
+    blob = cv2.imencode(".png", img)[1].tobytes()
+    items = [{"box": [255, 260, 370, 640], "kind": "balon", "tr": "Merhaba", "lines": 2},
+             {"box": [350, 320, 390, 600], "kind": "balon", "tr": "dünya", "lines": 1},
+             {"box": [680, 350, 770, 620], "kind": "efekt", "color": "#dc1414", "tr": "GÜM"},
+             {"box": [900, 330, 960, 640], "kind": "yazi", "color": "#fafafa", "tr": "TABELA"},
+             {"box": [100, 100, 130, 200], "kind": "balon", "tr": "hayalet"}]
     out, patches, size = manga_clean.process_page(blob, items)
     assert size == (400, 600) and len(patches) == 2
-    bal, efe = out
-    assert bal["lines"] == 2 and bal["color"] == "#000000" and 3.5 < bal["fs"] < 6.5
+    bal, part, efe, sign, ghost = out
+    assert bal["tr"] == "Merhaba dünya" and part["skip"] and part["merged"]  # aynı balon: tek metin
+    assert bal["lines"] == 2 and bal["color"] == "#000000" and 3.5 < bal["fs"] < 6.5 and not bal["card"]
     t, l, h, w = bal["area"]  # Türkçenin alanı balonun içinde, yazının alanından geniş
     assert 20 < t and t + h < 47 and 20 < l and l + w < 80 and w > 40
+    mt, ml, mh, mw = bal["max"]
+    assert mt <= t and ml <= l and mh >= h and mw >= w and mt + mh < 48
     patch = cv2.imdecode(np.frombuffer(patches[0], np.uint8), cv2.IMREAD_COLOR)
     assert patch.min() > 200  # yazı silindi, balon beyazı kaldı
-    assert efe["color"] == "#dc1414" and efe["pi"] == 1
+    assert efe["skip"] and efe["pi"] == -1  # ses efekti çizimde kalır
+    assert not sign.get("skip") and sign["pi"] == 1 and int(sign["color"][1:3], 16) > 200  # koyu tabelada açık yazı
+    assert ghost["skip"]  # kutusunda yazı yok: yanlış yere yazılmaz
 
 
 @pytest.fixture()
@@ -307,3 +319,25 @@ def test_original_length_and_partial_turkish_shown_honestly(tmp_path, monkeypatc
 def test_model_json_with_bad_escapes_and_png_detection():
     assert manga._loads('{"tr": "Ha\\ş!", "a": [1, 2,],}') == {"tr": "Ha\\ş!", "a": [1, 2]}
     assert manga._mime(b"\x89PNG\r\n\x1a\n") == "image/png" and manga._mime(b"\xff\xd8\xff") == "image/jpeg"
+
+
+def test_turkish_soft_hyphens_split_long_words_at_syllables():
+    shy = "\u00ad"
+    assert site.tr_hyphenate("Ortaokuldaki kızlar") == f"Or{shy}ta{shy}o{shy}kul{shy}da{shy}ki kızlar"
+    assert site.tr_hyphenate("Tebrikler HANAMICHI!") == f"Teb{shy}rik{shy}ler HA{shy}NA{shy}MI{shy}CHI!"
+    assert site.tr_hyphenate("evet 50") == "evet 50"
+
+
+def test_text_over_artwork_gets_a_plain_card():
+    cv2 = pytest.importorskip("cv2")
+    import numpy as np
+    from novel_epub import manga_clean
+
+    img = np.zeros((400, 400, 3), np.uint8)
+    cv2.randu(img, 0, 255)
+    cv2.putText(img, "LOREM", (100, 200), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (255, 255, 255), 9)
+    cv2.putText(img, "LOREM", (100, 200), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 0, 0), 3)
+    blob = cv2.imencode(".png", img)[1].tobytes()
+    out, patches, _ = manga_clean.process_page(blob, [{"box": [420, 240, 520, 760], "kind": "anlatim", "tr": "Merhaba",
+                                                        "color": "#000000", "stroke": "#ffffff"}])
+    assert out[0]["card"] and len(patches) == 1 and out[0]["color"] in ("#111111", "#ffffff")

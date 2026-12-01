@@ -464,6 +464,53 @@ def _layout(page: dict, blob: bytes | None, patch_dir: Path, pno: int, log=print
     return {"skip": False, "items": laid}
 
 
+MODEL_KEYS = ("box", "text", "tr", "kind") + STYLE_KEYS
+
+
+def model_items(page: dict) -> list[dict]:
+    """Kaydedilmiş sayfadan modelin ilk verdiği öğeler (dizgi hesapları atılır; yeniden dizgi için)."""
+    out = []
+    for it in page.get("items") or []:
+        if it.get("merged"):
+            o = {k: it[k] for k in MODEL_KEYS if k in it}
+        else:
+            o = {k: it[k] for k in MODEL_KEYS if k in it}
+            if "tr0" in it:
+                o["tr"] = it["tr0"]
+        for k in ("color", "stroke"):
+            if f"m{k}" in it:
+                o[k] = it[f"m{k}"]
+        out.append(o)
+    return out
+
+
+def relayout(store: "MangaStore", slug: str, index: int, fetch=None, get=None, log=print) -> bool:
+    """Çevrilmiş bölümün dizgisini (yamalar, alanlar) modele sormadan yeniden hesaplar."""
+    data = store.load(slug, index)
+    if not data or data.get("source") == "tr" or not data.get("pages"):
+        return False
+    get = get or (lambda u: _get(u, raw=True))
+    links = (fetch or at_home)(data["chapter_id"])
+    full = dict(zip(links["files"], links.get("full") or links["saver"]))
+    patch_dir = store.root / slug / "yama" / f"{index:05d}"
+    if patch_dir.exists():
+        import shutil
+
+        shutil.rmtree(patch_dir)
+    pages = []
+    for pno, page in enumerate(data["pages"]):
+        items = model_items(page)
+        blob = None
+        if items and not page.get("skip") and page.get("file") in full:
+            blob = get(full[page["file"]])
+        laid = _layout({"skip": page.get("skip", False), "items": items}, blob, patch_dir, pno, log)
+        pages.append({"file": page.get("file"), **laid})
+    data["pages"] = pages
+    data["layout_t"] = int(time.time())
+    store.save(slug, data)
+    return True
+
+
 def _bare(it: dict) -> dict:
     y0, x0, y1, x1 = it["box"]
     return {**it, "area": [y0 / 10, x0 / 10, (y1 - y0) / 10, (x1 - x0) / 10], "fs": 0}
@@ -683,6 +730,10 @@ def main(argv: list[str] | None = None) -> None:
                    help="kalite denetimi modeli (boş: denetim yok)")
     t.add_argument("--tamamlanan", action="store_true", help="yalnız tamamlanmış seriler (Türkçesi en az %%80)")
     t.add_argument("--en-az-oran", type=float, default=None, help="Türkçe bölüm / bütün bölümler alt sınırı")
+    rl = sub.add_parser("yeniden-diz", help="çevrilmiş bölümlerin dizgisini modele sormadan yeniden hesaplar")
+    rl.add_argument("slug")
+    rl.add_argument("--ilk", type=int, default=1)
+    rl.add_argument("--son", type=int, default=0)
     dn = sub.add_parser("denetle", help="kalite denetimi yapılmamış serileri denetler")
     dn.add_argument("--model", default=os.environ.get("NOVEL_EPUB_MANGA_MODELS", DEFAULT_MODELS))
     a = ap.parse_args(argv)
@@ -703,6 +754,12 @@ def main(argv: list[str] | None = None) -> None:
         models = [m.strip() for m in a.denetim_model.split(",") if m.strip()]
         ratio = a.en_az_oran if a.en_az_oran is not None else (0.8 if a.tamamlanan else 0.0)
         import_turkish(store, a.en_cok, a.en_az_bolum, models, status="completed" if a.tamamlanan else "", min_ratio=ratio)
+    elif a.cmd == "yeniden-diz":
+        for idx in sorted(store.translated(a.slug)):
+            if idx < a.ilk or (a.son and idx > a.son):
+                continue
+            if relayout(store, a.slug, idx):
+                print(f"{a.slug} {idx}: dizgi yenilendi")
     elif a.cmd == "denetle":
         models = [m.strip() for m in a.model.split(",") if m.strip()]
         for slug in store.slugs():

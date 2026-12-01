@@ -572,6 +572,32 @@ class Synopses:
         return count
 
 
+_TR_VOWELS = set("aeıioöuüâîûAEIİOÖUÜÂÎÛ")
+
+
+def tr_hyphenate(text: str, min_len: int = 8) -> str:
+    """Uzun Türkçe kelimelere hece sınırında yumuşak tire (U+00AD): dar balonda kelime ancak hece arasından
+    bölünür ("Ortaokul-daki"), harf ortasından taşmaz. Türkçe hece kuralı: iki ünlü arasındaki ünsüzlerden sonuncusu
+    sonraki heceye geçer, yan yana iki ünlü ayrı hecedir."""
+    def word(m):
+        w = m.group(0)
+        if len(w) < min_len:
+            return w
+        idx = [i for i, c in enumerate(w) if c in _TR_VOWELS]
+        cuts = []
+        for a, b in zip(idx, idx[1:]):
+            cut = b if b - a == 1 else b - 1
+            if b - a >= 3 and w[b - 2:b].lower() in ("ch", "sh", "th", "ph"):
+                cut = b - 2  # yabancı addaki çift harfli ünsüz bölünmez (Hanami-chi)
+            if 2 <= cut <= len(w) - 2:
+                cuts.append(cut)
+        for c in reversed(cuts):
+            w = w[:c] + "\u00ad" + w[c:]
+        return w
+
+    return re.sub(r"[^\W\d_]+", word, text or "")
+
+
 def big_number(n) -> str:
     """Okunuşu kolay büyük sayı: 83379146 → "83 milyon", 1250000 → "1,3 milyon", 45200 → "45 bin"."""
     n = int(n or 0)
@@ -820,6 +846,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         return redirect(f"{url_for('book', slug=slug)}#{anchor}")
     app.jinja_env.filters["num"] = lambda n: f"{int(n or 0):,}".replace(",", ".")
     app.jinja_env.filters["big"] = big_number
+    app.jinja_env.filters["hy"] = tr_hyphenate
     # Listede numara ayrı sütunda: başlıktaki "Bölüm 12:" tekrarını at.
     app.jinja_env.filters["short"] = lambda t: re.sub(r"^\s*(Bölüm|Chapter)\s*\d+\s*[:.\-–—]?\s*", "", t or "") or t
     app.jinja_env.globals.update(STATUS_NAMES=STATUS_NAMES, ORIGINS=ORIGINS, SORTS=SORTS, hue=_hue,
