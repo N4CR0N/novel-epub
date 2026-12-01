@@ -491,6 +491,7 @@ def use_turkish(store: MangaStore, slug: str, chapter: dict, models: list[str], 
         images.append((blob, _mime(blob)))
     try:
         qc, model = _ask(_image_parts(QC_PROMPT.format(n=len(images)), images), models, complete, log, max_tokens=800)
+        qc = _obj(qc)
     except RuntimeError as e:
         log(f"  Türkçe bölüm denetlenemedi: {e}")
         return None
@@ -528,6 +529,13 @@ def mark_turkish(store: MangaStore, slug: str) -> int:
     return n
 
 
+def _obj(x) -> dict:
+    """Model bazen nesne yerine tek elemanlı liste döndürüyor: ilk nesneyi al."""
+    if isinstance(x, list):
+        x = next((v for v in x if isinstance(v, dict)), {})
+    return x if isinstance(x, dict) else {}
+
+
 def qc_manga(store: MangaStore, slug: str, models: list[str], complete=None, fetch=None, get=None, log=print) -> dict | None:
     """Serinin hazır Türkçesini iki örnek bölümle denetler (Türkçe mi, kaliteli mi); sonucu manga.json'a yazar."""
     meta = store.meta(slug) or {}
@@ -546,6 +554,7 @@ def qc_manga(store: MangaStore, slug: str, models: list[str], complete=None, fet
             blob = get(links["saver"][i])
             images.append((blob, _mime(blob)))
         qc, model = _ask(_image_parts(QC_PROMPT.format(n=len(images)), images), models, complete, log, max_tokens=800)
+        qc = _obj(qc)
         try:
             scores.append(int(qc.get("score") or 0) if qc.get("turkish") else 0)
         except (TypeError, ValueError):
@@ -667,6 +676,9 @@ def main(argv: list[str] | None = None) -> None:
             except RuntimeError as e:
                 print(f"{slug}: durdu ({e})")
                 break
+            except Exception as e:  # noqa: BLE001 — tek serinin hatası bütün denetimi durdurmasın
+                print(f"{slug}: atlandı ({type(e).__name__})")
+                continue
             print(f"{meta.get('title', slug)[:50]}: denetim {qc['score'] if qc else '-'}")
     else:
         meta = store.meta(a.slug)
