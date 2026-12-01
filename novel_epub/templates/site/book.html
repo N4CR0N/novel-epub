@@ -32,7 +32,8 @@
       {% set ext = b.ext or {} %}
       {% if ext.en or ext.zh or ext.ja %}
       <ul class="ext-rates small muted" aria-label="Dış kaynaklardaki ilgi">
-        {% if ext.en %}<li>İngilizce okurlar: {% if ext.en.score %}★ {{ ext.en.score }} ({{ ext.en.count|num }} oy){% endif %}{% if ext.en.views %}{{ ', ' if ext.en.score }}{{ ext.en.views|big }} okunma{% endif %}</li>{% endif %}
+        {% set en_ok = ext.en and ext.en.score and ext.en.count >= 20 %}
+        {% if ext.en and (en_ok or ext.en.views) %}<li>İngilizce okurlar: {% if en_ok %}★ {{ ext.en.score }} ({{ ext.en.count|num }} oy){% endif %}{% if ext.en.views %}{{ ', ' if en_ok }}{{ ext.en.views|big }} okunma{% endif %}</li>{% endif %}
         {% if ext.zh and ext.zh.clicks %}<li>Çin'deki özgün yayında {{ ext.zh.clicks|big }} okunma{% if ext.zh.recommend_week %}, haftada {{ ext.zh.recommend_week|num }} öneri{% endif %}</li>{% endif %}
         {% if ext.ja %}<li>Japon okurlar: {% if ext.ja.score %}★ {{ ext.ja.score }} ({{ ext.ja.count|num }} oy), {% endif %}{{ ext.ja.fav|num }} kişinin listesinde</li>{% endif %}
       </ul>

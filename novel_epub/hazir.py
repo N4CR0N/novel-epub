@@ -142,10 +142,14 @@ def popularity(ext: dict) -> float:
     return round(math.log10(readers + 1), 3)
 
 
+MIN_VOTES = 20  # daha az oylu puan (çoğu zaman aynı adlı başka bir kopya) gösterilmez
+
+
 def rating_of(ext: dict) -> tuple[float | None, int]:
-    """Gösterilecek dış puan (5 üzerinden) ve oy sayısı: oy sayısı en çok olan puanlı kaynak."""
+    """Gösterilecek dış puan (5 üzerinden) ve oy sayısı: oy sayısı en çok olan puanlı kaynak (en az MIN_VOTES oy)."""
     best = max((ext.get(k) or {} for k in ("en", "ja")), key=lambda d: d.get("count", 0) if d.get("score") else -1)
-    return (best.get("score"), best.get("count", 0)) if best.get("score") else (None, 0)
+    ok = best.get("score") and best.get("count", 0) >= MIN_VOTES
+    return (best["score"], best["count"]) if ok else (None, 0)
 
 
 # --- katalog ---------------------------------------------------------------------------------------------------
@@ -257,7 +261,7 @@ def book_meta(novel: Novel, d: dict) -> dict:
                        "status": "Completed" if re.search(r"complet|tamam", status, re.I) else status},
               "ext_score": score, "ext_count": count})
     en = (d.get("ext") or {}).get("en") or {}
-    if en.get("url"):
+    if en.get("url") and en.get("score") and en.get("count", 0) >= MIN_VOTES:
         m["rating_url"] = en["url"]
     return m
 
