@@ -341,3 +341,58 @@ def test_text_over_artwork_gets_a_plain_card():
     out, patches, _ = manga_clean.process_page(blob, [{"box": [420, 240, 520, 760], "kind": "anlatim", "tr": "Merhaba",
                                                         "color": "#000000", "stroke": "#ffffff"}])
     assert out[0]["card"] and len(patches) == 1 and out[0]["color"] in ("#111111", "#ffffff")
+
+
+def test_marked_pages_put_turkish_exactly_on_detected_bubbles(tmp_path):
+    cv2 = pytest.importorskip("cv2")
+    import numpy as np
+
+    img = np.full((800, 600, 3), 90, np.uint8)
+    cv2.randn(img, 90, 25)
+    for cx, cy in ((170, 200), (420, 560)):
+        cv2.ellipse(img, (cx, cy), (120, 70), 0, 0, 360, (255, 255, 255), -1)
+        cv2.ellipse(img, (cx, cy), (120, 70), 0, 0, 360, (0, 0, 0), 3)
+        cv2.putText(img, "LOREM", (cx - 70, cy - 5), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 0), 3)
+        cv2.putText(img, "IPSUM", (cx - 70, cy + 35), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 0), 3)
+    blob = cv2.imencode(".png", img)[1].tobytes()
+    store = manga.MangaStore(tmp_path)
+    store.save_meta("lorem", {"id": MID, "title": "Lorem", "chapters": []})
+    seen = {}
+
+    def complete(model, messages, **kw):
+        seen["prompt"] = messages[0]["content"][0]["text"]
+        return _reply({"pages": [{"page": 1, "marks": [{"id": 2, "text": "LOREM IPSUM", "tr": "Merhaba dünya"},
+                                                       {"id": 1, "text": "LOREM IPSUM", "tr": "Selam"}],
+                                  "extra": [{"box": [10, 10, 20, 20], "text": "BAM", "tr": "GÜM", "kind": "efekt"}]}]})
+
+    links = {"files": ["a.png"], "saver": ["s/a"], "full": ["f/a"]}
+    data = manga.translate_chapter(store, "lorem", {"index": 1, "number": "1", "id": "ch-1"}, ["gemini/iyi"],
+                                   complete=complete, fetch=lambda cid: links, log=lambda *a: None, get=lambda u: blob)
+    assert "sayfa 1: 2" in seen["prompt"]  # iki balon bulundu ve numaralandı
+    items = {it["tr"]: it for it in data["pages"][0]["items"]}
+    assert set(items) == {"Selam", "Merhaba dünya"}  # ses efekti "extra"dan alınmadı
+    for tr, (cx, cy) in (("Selam", (170, 200)), ("Merhaba dünya", (420, 560))):
+        t, l, h, w = items[tr]["area"]
+        assert abs((l + w / 2) * 6 - cx) < 25 and abs((t + h / 2) * 8 - cy) < 25  # balonun ortasında
+        assert items[tr]["mark_box"] and items[tr].get("patch_file")
+
+
+def test_bubble_detection_separates_text_from_artwork_and_finds_dark_boxes():
+    cv2 = pytest.importorskip("cv2")
+    import numpy as np
+    from novel_epub import manga_clean
+
+    img = np.full((800, 600, 3), 255, np.uint8)
+    cv2.rectangle(img, (20, 20), (580, 420), (0, 0, 0), 3)  # açık zeminli panel
+    cv2.ellipse(img, (420, 250), (90, 140), 0, 0, 360, (40, 40, 40), -1)  # çizim (kişi)
+    cv2.putText(img, "LOREM IPSUM", (50, 90), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 2)
+    cv2.putText(img, "DOLOR SIT", (50, 125), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 2)
+    cv2.putText(img, "AMET", (60, 360), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 2)
+    cv2.rectangle(img, (60, 500), (360, 600), (10, 10, 10), -1)  # siyah anlatım kutusu
+    cv2.putText(img, "NARRATION", (90, 560), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
+    cands = manga_clean.page_bubbles(img)
+    boxes = sorted(c["text_bbox"] for c in cands)
+    assert len(cands) == 3  # iki ayrı anlatım kümesi + siyah kutu; çizim aday değil
+    assert all(b[2] < 330 for b in boxes)  # hiçbiri kişinin üstüne taşmıyor
+    top = [c for c in cands if c["text_bbox"][1] < 150][0]
+    assert not top["shape"][230:270, 380 - top["bbox"][0]:460 - top["bbox"][0]].any()  # Türkçenin alanı çizime girmez

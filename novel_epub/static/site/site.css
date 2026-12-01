@@ -870,6 +870,7 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 .mpage .tx.k-efekt { font-family: "Bangers", "Shantell Sans", Impact, sans-serif; font-weight: 400; letter-spacing: .03em; line-height: 1; }
 .mpage .tx[style*="--s"] { -webkit-text-stroke: .1em var(--s); paint-order: stroke fill; }
 .mpage .tx { z-index: 2; }
+.mpage .tx.tight { overflow: visible; }
 .mpage .tx.card span { text-shadow: none; }
 .mpage .tx.bare { text-shadow: 0 0 2px var(--s, #fff), 0 0 3px var(--s, #fff), 0 0 1px var(--s, #fff); }
 .mpage .it.peek .tx, .mpage .it.peek .patch, .overlay-off .mpage .tx, .overlay-off .mpage .patch { opacity: 0; }
