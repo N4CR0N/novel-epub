@@ -4,7 +4,15 @@
   var art = document.querySelector(".manga-pages");
   if (!art) return;
 
-  function fits(b, s) { return s.scrollHeight <= b.clientHeight + 1 && s.scrollWidth <= b.clientWidth + 1; }
+  // Sığma ölçüsü: yazının gerçekten kapladığı dikdörtgen kutunun içinde mi (ortalanmış yazı sola da taşabiliyor;
+  // scrollWidth yalnız sağa taşmayı görür). Döndürülmüş kutuda ölçü döndürmeden yapılır.
+  var range = document.createRange();
+  function fits(b, s) {
+    if (s.scrollHeight > b.clientHeight + 1 || s.scrollWidth > b.clientWidth + 1) return false;
+    range.selectNodeContents(s);
+    var t = range.getBoundingClientRect(), r = b.getBoundingClientRect();
+    return t.left >= r.left - 1 && t.right <= r.right + 1 && t.top >= r.top - 1 && t.bottom <= r.bottom + 1;
+  }
   // Yazı boyu: özgün yazının boyundan başlar, kelimeyi bölmeden (uzun kelimede yalnız hece sınırından) sığana dek
   // küçülür. Okunaklı en küçük boyda bile sığmazsa alan balonun içinde büyütülür (data-max); yine olmazsa daha da
   // küçülür. Böylece Türkçe hiçbir zaman balondan taşmaz.
@@ -24,6 +32,10 @@
     var s = b.firstElementChild, fig = b.closest(".mpage");
     var img = fig && fig.querySelector(".page-img");
     if (!img || !img.clientHeight) return;
+    b.style.transform = "none";
+    try { fitIn(b, s, img); } finally { b.style.transform = ""; }
+  }
+  function fitIn(b, s, img) {
     var orig = parseFloat(b.dataset.fs || "0") * img.clientHeight / 100;  // özgün yazının boyu (px)
     var hi = orig > 4 ? Math.min(orig, b.clientHeight * 0.9) : Math.max(10, Math.min(24, b.clientHeight / 2.2));
     var readable = Math.max(7, Math.min(hi * 0.55, 10));
@@ -34,7 +46,8 @@
       b.dataset.grown = "1";
       if (search(b, s, readable, hi)) return;
     }
-    b.classList.toggle("tight", !search(b, s, 5, readable));
+    // Balon gerçekten küçük: okunaklılığın altına inmeden yazı kutusundan biraz taşabilir (harf kesilmesin).
+    b.classList.toggle("tight", !search(b, s, Math.max(4.5, Math.min(readable, orig * 0.7 || readable)), readable));
   }
   function fitAll(root) { (root || art).querySelectorAll(".tx").forEach(fit); }
   art.querySelectorAll(".page-img").forEach(function (img) {

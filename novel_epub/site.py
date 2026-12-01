@@ -575,7 +575,7 @@ class Synopses:
 _TR_VOWELS = set("aeıioöuüâîûAEIİOÖUÜÂÎÛ")
 
 
-def tr_hyphenate(text: str, min_len: int = 8) -> str:
+def tr_hyphenate(text: str, min_len: int = 9) -> str:
     """Uzun Türkçe kelimelere hece sınırında yumuşak tire (U+00AD): dar balonda kelime ancak hece arasından
     bölünür ("Ortaokul-daki"), harf ortasından taşmaz. Türkçe hece kuralı: iki ünlü arasındaki ünsüzlerden sonuncusu
     sonraki heceye geçer, yan yana iki ünlü ayrı hecedir."""
