@@ -423,7 +423,9 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
     # yeri göstermiştir (balonsuz anlatım, açık zemin), en yakın balon başka bir konuşmadır.
     far_ok = []
     for it, b in zip(items, boxes):
-        far_ok.append(b is not None and _free_text(img, b, [_bgr(it.get("color", "")), _bgr(it.get("stroke", ""))]) is None)
+        # OCR'nin bulduğu yazının yeri kesindir: uzaktaki bir balona taşınmaz
+        far_ok.append(b is not None and not it.get("ocr") and
+                      _free_text(img, b, [_bgr(it.get("color", "")), _bgr(it.get("stroke", ""))]) is None)
     assigned = match_bubbles(boxes, cands, W, H, far_ok)
     # Numaralı işaretle çevrilen öğe: yeri kesin (adayın yazı alanı) — aynı adayı yeniden bul.
     for n_it, it in enumerate(items):
@@ -486,6 +488,11 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
             card = False
         else:
             free = _free_text(img, box, [tcol, scol])
+            if free is None and it.get("ocr"):
+                # OCR'nin kesin bulduğu yazı (noktalı/desenli zemin): yazının kutusuna kart
+                tmask = np.zeros((H, W), bool)
+                tmask[box[1]:box[3], box[0]:box[2]] = True
+                free = (tmask, _mode_color(img[box[1]:box[3], box[0]:box[2]].reshape(-1, 3).astype(np.float32)), False)
             if free is None:  # yazı bulunamadı: kutu güvenilmez, yanlış yere yazmaktansa dokunma
                 o.update(skip=True, pi=-1)
                 cleaned.append(None)
@@ -619,3 +626,116 @@ def decode(blob: bytes) -> np.ndarray:
     if img is None:
         raise ValueError("görsel okunamadı")
     return img
+
+
+def thumb(img: np.ndarray, max_side: int = 768, quality: int = 60) -> bytes:
+    """Modele bağlam için küçük sayfa görseli (yazıyı okumaz, sahneyi ve konuşanı görür). JPEG döner."""
+    import cv2
+
+    H, W = img.shape[:2]
+    k = min(1.0, max_side / max(H, W))
+    out = cv2.resize(img, (int(W * k), int(H * k)), interpolation=cv2.INTER_AREA) if k < 1 else img
+    return cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes()
+
+
+_OCR = None
+
+
+def ocr_available() -> bool:
+    try:
+        import rapidocr_onnxruntime  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def ocr_lines(img: np.ndarray, engine=None) -> list[dict]:
+    """RapidOCR (yerel, ücretsiz) satırları: [{x0, y0, x1, y1, t, c}]. Açı sınıflandırıcısı kapalı: kısa İngilizce
+    satırları ters çevirip bozuyordu."""
+    global _OCR
+    if engine is None:
+        if _OCR is None:
+            from rapidocr_onnxruntime import RapidOCR
+
+            _OCR = RapidOCR()
+        engine = _OCR
+    res, _ = engine(img, use_cls=False)
+    out = []
+    for box, text, conf in res or []:
+        b = np.asarray(box, float)
+        t = str(text).strip()
+        if t and float(conf) >= 0.5:
+            out.append({"x0": b[:, 0].min(), "y0": b[:, 1].min(), "x1": b[:, 0].max(), "y1": b[:, 1].max(), "t": t,
+                        "c": float(conf)})
+    return out
+
+
+def _join_lines(lines: list[dict]) -> str:
+    text = ""
+    for ln in sorted(lines, key=lambda d: (d["y0"] + d["y1"]) / 2):
+        t = ln["t"]
+        if text.endswith("-") and len(text) > 1 and text[-2].isalpha() and t[:1].isalpha():
+            text = text[:-1] + t  # satır sonunda bölünmüş kelime
+        else:
+            text = (text + " " + t).strip()
+    return text
+
+
+def ocr_blocks(img: np.ndarray, cands: list[dict], lines: list[dict] | None = None) -> list[dict]:
+    """Sayfadaki yazı blokları, okuma sırasıyla (sağdan sola manga sırası): OCR satırları bir balon adayına
+    (page_bubbles) düşüyorsa o balonda birleşir, kalanlar (çizim ya da noktalı zemin üstü yazı) yakınlıkla kümelenir.
+    Döner [{text, bbox (x0, y0, x1, y1), conf, lines, cand}] (cand: aday indeksi ya da None)."""
+    H, W = img.shape[:2]
+    lines = ocr_lines(img) if lines is None else lines
+    by_cand: dict[int, list[dict]] = {}
+    rest: list[dict] = []
+    for ln in lines:
+        cx, cy = (ln["x0"] + ln["x1"]) / 2, (ln["y0"] + ln["y1"]) / 2
+        hits = [i for i, c in enumerate(cands)
+                if c["bbox"][0] <= cx <= c["bbox"][2] and c["bbox"][1] <= cy <= c["bbox"][3]]
+        if hits:
+            best = min(hits, key=lambda i: (cands[i]["bbox"][2] - cands[i]["bbox"][0]) * (cands[i]["bbox"][3] - cands[i]["bbox"][1]))
+            by_cand.setdefault(best, []).append(ln)
+        else:
+            rest.append(ln)
+    # balonsuz satırlar: dikeyde yakın (satır boyu kadar) ve yatayda örtüşen/bitişik satırlar aynı blok
+    parent = list(range(len(rest)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, a in enumerate(rest):
+        ha = a["y1"] - a["y0"]
+        for j in range(i + 1, len(rest)):
+            b = rest[j]
+            hb = b["y1"] - b["y0"]
+            if max(ha, hb) > 1.8 * min(ha, hb):
+                continue
+            gap_y = max(b["y0"] - a["y1"], a["y0"] - b["y1"])
+            gap_x = max(b["x0"] - a["x1"], a["x0"] - b["x1"])
+            if gap_y < 0.9 * min(ha, hb) and gap_x < 0.8 * min(ha, hb):
+                parent[find(i)] = find(j)
+    groups: dict[int, list[dict]] = {}
+    for i, ln in enumerate(rest):
+        groups.setdefault(find(i), []).append(ln)
+    blocks = []
+    for ci, lns in by_cand.items():
+        blocks.append((lns, ci))
+    for lns in groups.values():
+        text = _join_lines(lns)
+        letters = sum(ch.isalpha() for ch in text)
+        if letters < 2 or (letters < 4 and len(lns) == 1 and max(l["c"] for l in lns) < 0.9):
+            continue  # sayfa numarası, tek harf, çizimden okunmuş çöp
+        blocks.append((lns, None))
+    out = []
+    for lns, ci in blocks:
+        x0, y0 = min(l["x0"] for l in lns), min(l["y0"] for l in lns)
+        x1, y1 = max(l["x1"] for l in lns), max(l["y1"] for l in lns)
+        out.append({"text": _join_lines(lns), "bbox": (int(x0), int(y0), int(np.ceil(x1)), int(np.ceil(y1))),
+                    "conf": round(float(np.mean([l["c"] for l in lns])), 3), "lines": len(lns), "cand": ci})
+    band = 0.08 * H
+    out.sort(key=lambda b: (int(((b["bbox"][1] + b["bbox"][3]) / 2) // band), -(b["bbox"][0] + b["bbox"][2]) / 2))
+    return out
