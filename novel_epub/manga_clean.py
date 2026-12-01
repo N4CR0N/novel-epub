@@ -115,12 +115,12 @@ def page_bubbles(img: np.ndarray) -> list[dict]:
     H, W = img.shape[:2]
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     out = []
-    for zone in ((gray > 200), (gray < 50)):  # açık balonlar, sonra koyu (siyah) anlatım kutuları
-        out.extend(_zone_bubbles(img, zone.astype(np.uint8), H, W))
+    out.extend(_zone_bubbles(img, (gray > 200).astype(np.uint8), H, W))  # açık balonlar ve açık zemin
+    out.extend(_zone_bubbles(img, (gray < 50).astype(np.uint8), H, W, boxy=True))  # siyah anlatım kutuları
     return out
 
 
-def _zone_bubbles(img: np.ndarray, zone: np.ndarray, H: int, W: int) -> list[dict]:
+def _zone_bubbles(img: np.ndarray, zone: np.ndarray, H: int, W: int, boxy: bool = False) -> list[dict]:
     """Bir renk bölgesindeki (açık ya da koyu) kapalı alanlar → yazı kümeleri.
 
     Bölgenin içindeki "delikler" harf boyundaysa yazı, çok büyükse çizimdir (açık zeminli panelde kişi, eşya). Yazı
@@ -157,8 +157,8 @@ def _zone_bubbles(img: np.ndarray, zone: np.ndarray, H: int, W: int) -> list[dic
         if text_all.sum() < 20:
             continue
         inside = sub | keep[hl]
-        if (inside.sum() / max(1, w * h)) < 0.3:
-            continue  # ince uzun/dağınık zemin (panel arası boşluk)
+        if (inside.sum() / max(1, w * h)) < (0.8 if boxy else 0.3):
+            continue  # ince uzun/dağınık zemin (panel arası boşluk); koyu bölgede yalnız dikdörtgen kutular (saç değil)
         # yazı kümeleri: harfleri satır ve paragraf olarak birleştir
         kx, ky = max(3, int(glyph * 1.6)) | 1, max(3, int(glyph * 1.1)) | 1
         merged = cv2.dilate(text_all.astype(np.uint8), np.ones((ky, kx), np.uint8))
