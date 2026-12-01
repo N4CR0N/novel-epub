@@ -30,6 +30,7 @@
 {% block main %}
 <article class="manga-pages" data-manga="{{ slug }}" data-index="{{ ch.index }}" data-save="{{ url_for('manga_progress') }}"
          data-pages="{{ url_for('manga_page_links', slug=slug, index=ch.index) }}"
+         data-proxy="{{ url_for('manga_image', slug=slug, index=ch.index, name='_')[:-1] }}"
          {% if prev_i %}data-prev="{{ url_for('manga_read', slug=slug, index=prev_i) }}"{% endif %}
          {% if next_i %}data-next="{{ url_for('manga_read', slug=slug, index=next_i) }}"{% endif %}>
   {% if ready_made %}<p class="manga-note small muted">Bu bölüm hazır bir Türkçe hayran çevirisi.</p>{% endif %}
