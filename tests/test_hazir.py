@@ -148,3 +148,14 @@ def test_unknown_books_get_english_name_from_model_then_matched(tmp_path, monkey
     assert out[0]["ext"]["en"]["count"] == 900 and out[0]["guessed"]
     hazir.candidates(None, root, None, tmp_path / "site-veri" / "a.json", log=lambda *a: None, models=["m1"])
     assert asked == ["m1"]  # bir kez sorulur (önbellekte)
+
+
+def test_download_stops_when_disk_is_nearly_full(tmp_path, monkeypatch):
+    import shutil
+
+    import pytest
+
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: type("U", (), {"free": 10**8})())
+    d = {"slug": "lorem-path", "url": BASE, "title": "Lorem", "ext": {}, "alts": []}
+    with pytest.raises(hazir.DiskFull):
+        hazir.download(fake_site(), tmp_path, d, log=lambda *a: None)

@@ -17,6 +17,7 @@ import json
 import math
 import os
 import re
+import shutil
 import time
 import urllib.parse
 from pathlib import Path
@@ -28,6 +29,11 @@ from .sources.novelokutr import NovelOkuTR
 SITE = "https://novelokutr.net"
 PREFIX = "novelokutr-"
 EXT_MAX_AGE = 7 * 86400
+MIN_FREE = 2 * 10**9  # diskte bundan az yer kalırsa indirme durur (çeviri kuyruğu ve site de aynı diski kullanıyor)
+
+
+class DiskFull(RuntimeError):
+    pass
 
 _CJK = re.compile(r"[㐀-鿿]")
 _KANA = re.compile(r"[぀-ヿ]")
@@ -334,6 +340,8 @@ def download(f: Fetcher, root: Path, d: dict, log=print, stop_after: int = 0) ->
         p = out / f"{ref.index:05d}.json"
         if p.exists():
             continue
+        if got % 50 == 0 and shutil.disk_usage(root).free < MIN_FREE:
+            raise DiskFull(f"Diskte {MIN_FREE // 10**9} GB'tan az yer kaldı; aktarım durdu.")
         try:
             ch = src.chapter(ref)
         except Exception as e:  # noqa: BLE001
