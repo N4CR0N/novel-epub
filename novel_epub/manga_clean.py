@@ -132,7 +132,7 @@ def _zone_bubbles(img: np.ndarray, zone: np.ndarray, H: int, W: int, boxy: bool 
     out = []
     for c in range(1, n):
         x, y, w, h, a = stats[c]
-        if a < 0.0015 * H * W or a > 0.35 * H * W or w < 12 or h < 12:
+        if a < 0.0015 * H * W or a > 0.6 * H * W or w < 12 or h < 12:
             continue
         sub = lab[y:y + h, x:x + w] == c
         m, hl, hs, _ = cv2.connectedComponentsWithStats((~sub).astype(np.uint8), connectivity=8)
