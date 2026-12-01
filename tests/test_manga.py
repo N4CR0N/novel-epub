@@ -275,3 +275,8 @@ def test_update_keeps_quality_check_and_follower_count(tmp_path, monkeypatch):
     assert manga.add(store, mid) == slug  # günlük güncelleme
     after = store.meta(slug)
     assert after["tr_qc"] == {"score": 4} and after["follows"] == 1234 and after["rank"] == 7
+
+
+def test_quality_answer_given_as_list_is_read():
+    assert manga._obj([{"turkish": True, "score": 4}]) == {"turkish": True, "score": 4}
+    assert manga._obj("x") == {} and manga._obj([]) == {} and manga._obj({"a": 1}) == {"a": 1}
