@@ -66,25 +66,44 @@ def _mode_color(px: np.ndarray) -> np.ndarray:
     return np.median(px[codes == vals[counts.argmax()]], axis=0)
 
 
-def inscribed_rect(inside: np.ndarray, rect: tuple[int, int, int, int], need: float = 0.97) -> tuple[int, int, int, int]:
-    """Balonun içinde kalan en geniş dikdörtgen: yazının alanından başlayıp her yana, eklenen satır/sütunun neredeyse
-    tamamı balonun içindeyse büyütülür (sivri/oval balonda dışarı taşan köşeler alınmaz)."""
+def _grow(inside: np.ndarray, r: tuple[int, int, int, int], need: float, axes: str, step: int):
     H, W = inside.shape
-    x0, y0, x1, y1 = (int(v) for v in rect)
-    x0, y0, x1, y1 = max(0, x0), max(0, y0), min(W, max(x1, x0 + 1)), min(H, max(y1, y0 + 1))
-    step = max(1, int(max(x1 - x0, y1 - y0) / 60))
+    x0, y0, x1, y1 = r
     grew = True
     while grew:
         grew = False
-        if x0 - step >= 0 and inside[y0:y1, x0 - step:x0].mean() >= need:
-            x0 -= step; grew = True
-        if x1 + step <= W and inside[y0:y1, x1:x1 + step].mean() >= need:
-            x1 += step; grew = True
-        if y0 - step >= 0 and inside[y0 - step:y0, x0:x1].mean() >= need:
-            y0 -= step; grew = True
-        if y1 + step <= H and inside[y1:y1 + step, x0:x1].mean() >= need:
-            y1 += step; grew = True
+        if "x" in axes:
+            if x0 - step >= 0 and inside[y0:y1, x0 - step:x0].mean() >= need:
+                x0 -= step; grew = True
+            if x1 + step <= W and inside[y0:y1, x1:x1 + step].mean() >= need:
+                x1 += step; grew = True
+        if "y" in axes:
+            if y0 - step >= 0 and inside[y0 - step:y0, x0:x1].mean() >= need:
+                y0 -= step; grew = True
+            if y1 + step <= H and inside[y1:y1 + step, x0:x1].mean() >= need:
+                y1 += step; grew = True
     return x0, y0, x1, y1
+
+
+def inscribed_rect(inside: np.ndarray, rect: tuple[int, int, int, int], need: float = 0.97) -> tuple[int, int, int, int]:
+    """Balonun içinde kalan geniş bir dikdörtgen: yazının alanından başlayıp, eklenen satır/sütunun neredeyse tamamı
+    balonun içindeyse büyütülür (sivri/oval balonda dışarı taşan köşeler alınmaz). Önce yana sonra boya, önce boya sonra
+    yana ve birlikte büyütme denenir; Türkçe yatay yazıldığı için çok dar (uzun ince) olmayan en büyüğü seçilir."""
+    H, W = inside.shape
+    x0, y0, x1, y1 = (int(v) for v in rect)
+    r = (max(0, x0), max(0, y0), min(W, max(x1, x0 + 1)), min(H, max(y1, y0 + 1)))
+    step = max(1, int(max(r[2] - r[0], r[3] - r[1]) / 60))
+    best, best_score = r, -1.0
+    for order in (("x", "y"), ("y", "x"), ("xy",)):
+        g = r
+        for axes in order:
+            g = _grow(inside, g, need, axes, step)
+        g = _grow(inside, g, need, "xy", step)
+        w, h = g[2] - g[0], g[3] - g[1]
+        score = w * h * min(1.0, w / max(1, 0.8 * h))
+        if score > best_score:
+            best, best_score = g, score
+    return best
 
 
 def page_bubbles(img: np.ndarray) -> list[dict]:
