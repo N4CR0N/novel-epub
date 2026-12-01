@@ -66,6 +66,89 @@ def _mode_color(px: np.ndarray) -> np.ndarray:
     return np.median(px[codes == vals[counts.argmax()]], axis=0)
 
 
+def page_bubbles(img: np.ndarray) -> list[dict]:
+    """Sayfadaki açık renkli balon/kutu adayları (modelden bağımsız): içi açık renkli, kapalı bir bölge ve içinde yazıya
+    benzeyen "delikler" (çok sayıda küçük parça; tek büyük parça çizimdir). Model kutusu kayık geldiğinde öğeyi en
+    yakın adaya oturtmak için kullanılır. Her aday: bbox, text_bbox, inside/text maskeleri (bbox içinde), bg."""
+    import cv2
+
+    H, W = img.shape[:2]
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    light = (gray > 200).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(light, connectivity=4)
+    out = []
+    for c in range(1, n):
+        x, y, w, h, a = stats[c]
+        if a < 0.0015 * H * W or a > 0.2 * H * W or w < 12 or h < 12:
+            continue
+        sub = lab[y:y + h, x:x + w] == c
+        m, hl, hs, _ = cv2.connectedComponentsWithStats((~sub).astype(np.uint8), connectivity=8)
+        keep = np.zeros(m, bool)
+        for k in range(1, m):
+            hx, hy, hw, hh, _ha = hs[k]
+            keep[k] = not (hx == 0 or hy == 0 or hx + hw >= w or hy + hh >= h)
+        holes = keep[hl]
+        if not holes.any():
+            continue
+        parts = hs[1:][keep[1:]]
+        total = holes.sum()
+        inside = sub | holes
+        ratio = total / max(1, inside.sum())
+        if parts.shape[0] < 2 or parts[:, 4].max() > 0.6 * total or not 0.01 <= ratio <= 0.5:
+            continue  # tek büyük delik: balonun içindeki çizim (yazı değil)
+        if (inside.sum() / max(1, w * h)) < 0.35:
+            continue  # ince uzun/dağınık zemin (panel arası boşluk) — balon değil
+        hys, hxs = np.nonzero(holes)
+        tb = (x + hxs.min(), y + hys.min(), x + hxs.max() + 1, y + hys.max() + 1)
+        if (tb[3] - tb[1]) > 0.97 * h and (tb[2] - tb[0]) > 0.97 * w:
+            continue
+        out.append({"bbox": (x, y, x + w, y + h), "text_bbox": tb, "inside": inside, "text": holes,
+                    "bg": np.median(img[y:y + h, x:x + w][sub].reshape(-1, 3).astype(np.float32), axis=0)})
+    return out
+
+
+def _iou(a, b) -> float:
+    ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def match_bubbles(boxes: list[tuple | None], cands: list[dict], W: int, H: int) -> dict[int, int]:
+    """Öğe → aday balon eşlemesi: önce örtüşenler (kutu ile balonun yazısı ya da balonun kendisi), sonra kutusu kayık
+    olanlar en yakın boştaki adaya (yazı alanı benzer büyüklükte, sayfa köşegeninin %18'inden yakın)."""
+    pairs = []
+    diag = (W * W + H * H) ** 0.5
+    for i, b in enumerate(boxes):
+        if b is None:
+            continue
+        ba = max(1, (b[2] - b[0]) * (b[3] - b[1]))
+        bc = ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+        for j, c in enumerate(cands):
+            tb, bb = c["text_bbox"], c["bbox"]
+            over = max(_iou(b, tb), 0.6 * _iou(b, bb))
+            ta = max(1, (tb[2] - tb[0]) * (tb[3] - tb[1]))
+            size_ok = 0.15 <= ta / ba <= 6
+            tc = ((tb[0] + tb[2]) / 2, (tb[1] + tb[3]) / 2)
+            dist = ((bc[0] - tc[0]) ** 2 + (bc[1] - tc[1]) ** 2) ** 0.5 / diag
+            if over >= 0.08:
+                pairs.append((0, -over, i, j))
+            elif size_ok and dist < 0.18:
+                pairs.append((1, dist, i, j))
+    pairs.sort()
+    got: dict[int, int] = {}
+    used: set[int] = set()
+    for tier, _v, i, j in pairs:
+        if i in got:
+            continue
+        if j in used and tier == 1:
+            continue  # kayık kutu başka öğenin balonunu almasın (örtüşenler aynı balonu paylaşabilir: birleşir)
+        got[i] = j
+        used.add(j)
+    return got
+
+
 def _flood(img: np.ndarray, win: tuple[int, int, int, int], seed: tuple[int, int]):
     """Penceredeki (x0, y0, x1, y1) taşma doldurma maskesi (pencere koordinatında)."""
     import cv2
@@ -132,6 +215,9 @@ def _bubble(img: np.ndarray, box: tuple[int, int, int, int]):
             holes = keep[lab]
             if not holes.any():
                 continue
+            parts = stats[1:][keep[1:]]
+            if parts.shape[0] < 2 or parts[:, 4].max() > 0.6 * holes.sum():
+                continue  # tek büyük delik: çizim (panel zemininin içindeki karakter), yazı değil
             # Balon mu, çizimin bir parçası mı: içi düz renkli, deliklerin (yazının) payı makul olmalı.
             inner_px = img[wy0 + fy0:wy0 + fy1, wx0 + fx0:wx0 + fx1][sub]
             ratio = holes.sum() / max(1, (sub | holes).sum())
@@ -221,7 +307,16 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
     cleaned: list[np.ndarray | None] = []
     out: list[dict] = []
     owner: dict[tuple, int] = {}  # balon → onu kullanan ilk öğe
+    cands = page_bubbles(img)
+    boxes = []
     for it in items:
+        if it.get("kind") in LEAVE_KINDS or not str(it.get("tr") or "").strip():
+            boxes.append(None)
+            continue
+        y0, x0, y1, x1 = it["box"]
+        boxes.append((int(x0 * W / 1000), int(y0 * H / 1000), int(x1 * W / 1000), int(y1 * H / 1000)))
+    assigned = match_bubbles(boxes, cands, W, H)
+    for n_it, it in enumerate(items):
         o = {**it, "mcolor": it.get("color", ""), "mstroke": it.get("stroke", "")}  # modelin dediği (yeniden dizgi için)
         y0, x0, y1, x1 = it["box"]
         bx0, by0 = int(x0 * W / 1000), int(y0 * H / 1000)
@@ -232,7 +327,16 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
             out.append(o)
             continue
         tcol, scol = _bgr(it.get("color", "")), _bgr(it.get("stroke", ""))
-        found = _bubble(img, box)
+        if n_it in assigned:
+            c = cands[assigned[n_it]]
+            cx0_, cy0_, cx1_, cy1_ = c["bbox"]
+            inside_f = np.zeros((H, W), bool)
+            inside_f[cy0_:cy1_, cx0_:cx1_] = c["inside"]
+            text_f = np.zeros((H, W), bool)
+            text_f[cy0_:cy1_, cx0_:cx1_] = c["text"]
+            found = (inside_f, text_f, c["bg"])
+        else:
+            found = _bubble(img, box)
         if found:
             inside, text, bg = found
             iys, ixs = np.nonzero(inside)
