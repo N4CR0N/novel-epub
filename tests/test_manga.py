@@ -284,7 +284,7 @@ def test_quality_answer_given_as_list_is_read():
 
 
 def test_original_length_and_partial_turkish_shown_honestly(tmp_path, monkeypatch):
-    agg = {"volumes": {"1": {"chapters": {"1": {}, "2": {}, "2.5": {}}}, "none": {"chapters": {"204": {}, "Extra": {}}}}}
+    agg = {"volumes": {"1": {"chapters": {"1": {}, "2": {}, "2.5": {}}}, "none": {"chapters": {"204": {}, "Extra": {}}}, "2": {"chapters": [{"chapter": "150"}, {"chapter": None}]}}}
     monkeypatch.setattr(manga, "_get", lambda url, params=None, **k: agg)
     assert manga.original_length("x", "205") == 205 and manga.original_length("x", "") == 204
     store = manga.MangaStore(tmp_path / "kutuphane-manga")
