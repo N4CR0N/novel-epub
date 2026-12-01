@@ -71,6 +71,7 @@ def test_names_origin_and_popularity():
     small = {"ja": {"score": 4.1, "count": 30, "fav": 100}}
     assert hazir.popularity(big) > hazir.popularity(small) > hazir.popularity({})
     assert hazir.rating_of({**big, **small}) == (4.8, 5000) and hazir.rating_of({}) == (None, 0)
+    assert hazir.rating_of({"en": {"score": 5.0, "count": 3}}) == (None, 0)  # 3 oy: büyük ihtimal yanlış kopya
 
 
 def test_candidates_skip_our_books_and_download_writes_fan_book(tmp_path, monkeypatch):
@@ -89,7 +90,7 @@ def test_candidates_skip_our_books_and_download_writes_fan_book(tmp_path, monkey
         chapters, pop = info[slug]
         return {"slug": slug, "url": url, "title": slug.title(), "alts": [], "names_en": [slug.replace("-", " ")],
                 "origin": "cin", "status": "Completed", "chapters": chapters, "pop": pop, "t": 9e12,
-                "ext": {"en": {"url": "https://www.webnovel.com/book/x_1", "score": 4.5, "count": 10, "views": 99}}}
+                "ext": {"en": {"url": "https://www.webnovel.com/book/x_1", "score": 4.5, "count": 40, "views": 99}}}
 
     monkeypatch.setattr(hazir, "describe", describe)
     cands = hazir.candidates(None, root, queue, tmp_path / "site-veri" / "aday.json", log=lambda *a: None)
@@ -106,7 +107,7 @@ def test_candidates_skip_our_books_and_download_writes_fan_book(tmp_path, monkey
     c = app.test_client()
     c.post("/giris", data={"ad": "okur", "sifre": "gizli-sifre"})
     page = c.get("/kitap/novelokutr-lorem-path").get_data(as_text=True)
-    assert "Hazır Türkçe hayran çevirisi" in page and "İngilizce okurlar: ★ 4.5 (10 oy)" in page
+    assert "Hazır Türkçe hayran çevirisi" in page and "İngilizce okurlar: ★ 4.5 (40 oy)" in page
     assert "Tamamlandı" in page and "Çin romanı" in page  # künye (durum) ve köken kitap.json'dan
     assert "Hayran çevirisi" in c.get("/kitaplar").get_data(as_text=True)
     assert site.rating_url(m) == "https://www.webnovel.com/book/x_1" and site.rating_url({"fan": True, "url": "u"}) == ""
