@@ -113,3 +113,38 @@ def test_candidates_skip_our_books_and_download_writes_fan_book(tmp_path, monkey
     assert site.rating_url(m) == "https://www.webnovel.com/book/x_1" and site.rating_url({"fan": True, "url": "u"}) == ""
     assert (site.big_number(83_379_146), site.big_number(2_400_000), site.big_number(45_200)) == \
         ("83 milyon", "2,4 milyon", "45 bin")
+
+
+def test_unknown_books_get_english_name_from_model_then_matched(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from novel_epub import llm
+
+    root = tmp_path / "kutuphane"
+    root.mkdir()
+    url = "https://novelokutr.net/novel/yazarin-bakisi/"
+    monkeypatch.setattr(hazir, "catalog", lambda f: [url])
+    seen = []
+
+    def describe(f, u, src=None, extra_names=()):
+        seen.append(list(extra_names))
+        ext = {"en": {"url": "https://www.webnovel.com/book/x_1", "score": 4.6, "count": 900, "views": 10**7}} \
+            if "Lorem Author View" in extra_names else {}
+        return {"slug": "yazarin-bakisi", "url": u, "title": "Yazarın Bakışı", "alts": ["작가 시점"], "names_en": [],
+                "origin": "kore", "status": "", "chapters": 300, "ext": ext, "pop": hazir.popularity(ext),
+                "t": 9e12, "guess": list(extra_names)}
+
+    monkeypatch.setattr(hazir, "describe", describe)
+    asked = []
+
+    def fake_completion(model, messages, **kw):
+        asked.append(model)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+            content='{"yazarin-bakisi": ["Lorem Author View"]}'))], usage=None)
+
+    monkeypatch.setattr(llm, "completion", fake_completion)
+    out = hazir.candidates(None, root, None, tmp_path / "site-veri" / "a.json", log=lambda *a: None, models=["m1"])
+    assert asked == ["m1"] and seen == [[], ["Lorem Author View"]]
+    assert out[0]["ext"]["en"]["count"] == 900 and out[0]["guessed"]
+    hazir.candidates(None, root, None, tmp_path / "site-veri" / "a.json", log=lambda *a: None, models=["m1"])
+    assert asked == ["m1"]  # bir kez sorulur (önbellekte)
