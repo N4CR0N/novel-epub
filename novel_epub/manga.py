@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import math
 import os
 import re
 import time
@@ -32,7 +33,9 @@ KINDS = ("balon", "dusunce", "anlatim", "bagirma", "efekt", "yazi", "el", "kredi
 API = "https://api.mangadex.org"
 UA = "Kitaplik/1.0 (kisisel okuma; github.com/N4CR0N/novel-epub)"
 RATINGS = ("safe", "suggestive")
-PAGES_PER_REQUEST = 4
+PAGES_PER_REQUEST = 4  # işaretsiz yol (model yerleri kendisi bulur): yanıt büyük, paket küçük
+MARKED_PAGES = 15  # işaretli yol: ücretsiz kota istek başına sayıldığından bir bölüm 1–3 istekte biter
+MARKED_MARKS = 400  # bir istekteki en çok işaret (yazısız işaret yanıtlanmaz; yazılı ~50 token: max_tokens'a sığar)
 DEFAULT_MODELS = "gemini-3.5-flash-lite, gemini-3.1-flash-lite"
 
 
@@ -339,7 +342,8 @@ Her yazılı işaret için "marks" listesine:
 - "tr": Türkçesi: doğal, gündelik konuşma dili; özgün metinden belirgin uzun olmasın; karakterin konuşma tarzını koru
 - "kind": "balon" (konuşma), "dusunce", "anlatim" (kutu), "bagirma", "yazi" (tabela/ekran), "el" (el yazısı),
   "efekt" (ses efekti) ya da "kredi" (çeviri grubunun künyesi, bağış/Discord/site reklamı; bölüm başlığı kredi değildir)
-- "italic", "bold", "caps" (özgün yazı tamamen büyük harfse true)
+- "italic", "bold", "caps" (özgün yazı tamamen büyük harfse true); yalnız true olanları yaz
+Her sayfa için bir "pages" girdisi yaz (yazısız sayfa: boş "marks").
 İşaretlenmemiş ama okunması gereken yazı varsa (çizim üstündeki anlatım, işaretlenmemiş balon, bölüm başlığı) onu
 "extra" listesine ekle: "box" yalnız harflerin kapladığı alan [ymin, xmin, ymax, xmax], 0–1000 ölçeğinde tam sayılar;
 "text", "tr", "kind", "color" ("#rrggbb"), "stroke" (kontur rengi ya da ""), "italic", "bold", "caps", "lines".
@@ -464,12 +468,14 @@ def translate_marked(images: list[tuple[bytes, str]], cands: list[list[dict]], s
                      glossary: dict, context: list[str], models: list[str], complete=None,
                      log=print) -> tuple[list[dict], dict]:
     """İşaretli sayfalarla çeviri: images işaretli JPEG'ler, cands sayfa başına aday balonlar (manga_clean.page_bubbles),
-    sizes tam görsel boyları. Döner: ([{skip, items}], {model, terms}); işaretli öğelerde "mark_box" (kesin yer)."""
+    sizes tam görsel boyları. Döner: ([{skip, items}], {model, terms}); işaretli öğelerde "mark_box" (kesin yer).
+    Yanıtta eksik kalan (kesik yanıt) işaretli sayfalar ikiye bölünüp yeniden sorulur."""
     marks = ", ".join(f"sayfa {k + 1}: {len(c)}" for k, c in enumerate(cands))
     prompt = PROMPT_MARKS.format(n=len(images), marks=marks, glossary=json.dumps(glossary, ensure_ascii=False)[:4000],
                                  context=json.dumps(context[-6:], ensure_ascii=False))
-    data, model = _ask(_image_parts(prompt, images), models, complete, log, max_tokens=16000)
+    data, model = _ask(_image_parts(prompt, images), models, complete, log, max_tokens=32000)
     pages: list[dict] = [{"skip": False, "items": []} for _ in images]
+    seen: set[int] = set()
     for page in data.get("pages") or []:
         try:
             i = int(page.get("page")) - 1
@@ -477,6 +483,7 @@ def translate_marked(images: list[tuple[bytes, str]], cands: list[list[dict]], s
             continue
         if not 0 <= i < len(images):
             continue
+        seen.add(i)
         pages[i]["skip"] = bool(page.get("skip"))
         W, H = sizes[i]
         for m in page.get("marks") or []:
@@ -514,7 +521,40 @@ def translate_marked(images: list[tuple[bytes, str]], cands: list[list[dict]], s
             pages[i]["items"].append(o)
     terms = {str(t.get("src")): str(t.get("tr")) for t in data.get("terms") or []
              if isinstance(t, dict) and t.get("src") and t.get("tr")}
+    missing = [i for i in range(len(images)) if i not in seen and cands[i]]
+    if missing and seen and len(images) > 1:  # yanıt kesildi: eksik sayfaları küçük paketlerle yeniden sor
+        log(f"  yanıtta {len(missing)} sayfa eksik; yeniden soruluyor")
+        half = max(1, (len(missing) + 1) // 2)
+        for part in (missing[:half], missing[half:]):
+            if not part:
+                continue
+            sub, extra = translate_marked([images[i] for i in part], [cands[i] for i in part], [sizes[i] for i in part],
+                                          {**glossary, **terms}, context, models, complete, log)
+            for i, p in zip(part, sub):
+                pages[i] = p
+            terms.update(extra["terms"])
     return pages, {"model": model, "terms": terms}
+
+
+def mark_groups(counts: list[int], max_pages: int = MARKED_PAGES, max_marks: int = MARKED_MARKS) -> list[list[int]]:
+    """Sayfaları istek paketlerine böler: en az paket sayısı (sayfa ve işaret sınırı), paketler işaretçe dengeli."""
+    if not counts:
+        return []
+    total = sum(counts)
+    n = max(math.ceil(len(counts) / max_pages), math.ceil(total / max_marks), 1)
+    while True:
+        target = total / n
+        groups, cur, acc = [], [], 0
+        for i, c in enumerate(counts):
+            if cur and (len(cur) >= max_pages or acc + c > max_marks or (acc >= target and len(groups) < n - 1)):
+                groups.append(cur)
+                cur, acc = [], 0
+            cur.append(i)
+            acc += c
+        groups.append(cur)
+        if len(groups) <= n or n >= len(counts):
+            return groups
+        n += 1
 
 
 def _layout(page: dict, blob: bytes | None, patch_dir: Path, pno: int, log=print) -> dict:
@@ -612,48 +652,59 @@ def translate_chapter(store: MangaStore, slug: str, chapter: dict, models: list[
         from . import manga_clean as mc
     except ImportError:  # numpy/opencv yok (masaüstü): model yazıların yerini kendisi bulur
         mc = None
-    for k in range(0, len(links["saver"]), PAGES_PER_REQUEST):
-        images, fulls = [], []
-        for j, u in enumerate(links["saver"][k:k + PAGES_PER_REQUEST]):
-            blob = get(u)
-            images.append((blob, _mime(blob)))
-            full = None
-            if mc is not None:
-                try:
-                    full = get(links["full"][k + j]) if links.get("full") else blob
-                except Exception:
-                    full = blob
-            fulls.append(full)
-        prepared = None
-        if mc is not None:
-            # Yazı alanları önce görüntü işlemeyle bulunur, model numaralı işaretleri okuyup çevirir (yer kaymaz).
-            try:
-                imgs = [mc.decode(f) for f in fulls]
-                cands = [mc.page_bubbles(im) for im in imgs]
-                prepared = ([(mc.annotate(im, c), "image/jpeg") for im, c in zip(imgs, cands)], cands,
-                            [(im.shape[1], im.shape[0]) for im in imgs])
-            except Exception as e:  # görsel çözülemedi: eski yol (model yerleri kendisi bulur)
-                log(f"  işaretleme yapılamadı ({type(e).__name__}); işaretsiz çevriliyor")
+    saver = links["saver"]
+    images = [None] * len(saver)
+    fulls: list[bytes | None] = [None] * len(saver)
+    prepared = None
+    if mc is not None:
+        # Yazı alanları önce görüntü işlemeyle bulunur, model numaralı işaretleri okuyup çevirir (yer kaymaz).
+        try:
+            marked, cands, sizes = [], [], []
+            for pno, u in enumerate(saver):
+                full = get(links["full"][pno]) if links.get("full") else get(u)
+                fulls[pno] = full
+                im = mc.decode(full)
+                c = mc.page_bubbles(im)
+                marked.append((mc.annotate(im, c), "image/jpeg"))
+                cands.append(c)
+                sizes.append((im.shape[1], im.shape[0]))
+                del im
+            prepared = (marked, cands, sizes)
+        except Exception as e:  # görsel çözülemedi: eski yol (model yerleri kendisi bulur)
+            log(f"  işaretleme yapılamadı ({type(e).__name__}); işaretsiz çevriliyor")
+    if prepared:
+        groups = mark_groups([len(c) for c in prepared[1]])
+    else:
+        groups = [list(range(k, min(k + PAGES_PER_REQUEST, len(saver)))) for k in range(0, len(saver), PAGES_PER_REQUEST)]
+    by_page: dict[int, dict] = {}
+    for group in groups:
         if prepared:
-            pages, extra = translate_marked(prepared[0], prepared[1], prepared[2], glossary, context, models, complete, log)
+            pages, extra = translate_marked([prepared[0][i] for i in group], [prepared[1][i] for i in group],
+                                            [prepared[2][i] for i in group], glossary, context, models, complete, log)
         else:
-            pages, extra = translate_pages(images, glossary, context, models, complete, log)
+            for i in group:
+                if images[i] is None:
+                    blob = get(saver[i])
+                    images[i] = (blob, _mime(blob))
+            pages, extra = translate_pages([images[i] for i in group], glossary, context, models, complete, log)
         model = extra["model"]
         new = {s: t for s, t in extra["terms"].items() if s not in glossary}
         if new:
             glossary.update(new)
             store.save_glossary(slug, glossary)
-        for j, page in enumerate(pages):
-            pno = k + j
-            full = fulls[j]
-            if full is None and page["items"] and not page["skip"]:
-                try:
-                    full = get(links["full"][pno]) if links.get("full") else images[j][0]
-                except Exception:
-                    full = images[j][0]
-            laid = _layout(page, full, patch_dir, pno, log)
-            out_pages.append({"file": links["files"][pno], **laid})
+        for pno, page in zip(group, pages):
+            by_page[pno] = page
             context.extend(it["tr"] for it in page["items"] if it.get("tr"))
+    for pno in range(len(saver)):
+        page = by_page[pno]
+        full = fulls[pno]
+        if full is None and mc is not None and page["items"] and not page["skip"]:
+            try:
+                full = get(links["full"][pno]) if links.get("full") else images[pno][0]
+            except Exception:
+                full = images[pno][0] if images[pno] else None
+        laid = _layout(page, full, patch_dir, pno, log)
+        out_pages.append({"file": links["files"][pno], **laid})
     data = {"index": chapter["index"], "number": chapter["number"], "chapter_id": chapter["id"], "v": 2,
             "title": chapter.get("title") or "", "pages": out_pages, "model": model, "t": int(time.time())}
     store.save(slug, data)
