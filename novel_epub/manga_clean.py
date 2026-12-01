@@ -95,8 +95,16 @@ def page_bubbles(img: np.ndarray) -> list[dict]:
 
     H, W = img.shape[:2]
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    light = (gray > 200).astype(np.uint8)
-    n, lab, stats, _ = cv2.connectedComponentsWithStats(light, connectivity=4)
+    out = []
+    for zone in ((gray > 200), (gray < 50)):  # açık balonlar, sonra koyu (siyah) anlatım kutuları
+        out.extend(_zone_bubbles(img, zone.astype(np.uint8), H, W))
+    return out
+
+
+def _zone_bubbles(img: np.ndarray, zone: np.ndarray, H: int, W: int) -> list[dict]:
+    import cv2
+
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(zone, connectivity=4)
     out = []
     for c in range(1, n):
         x, y, w, h, a = stats[c]
@@ -350,6 +358,16 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
     for it, b in zip(items, boxes):
         far_ok.append(b is not None and _free_text(img, b, [_bgr(it.get("color", "")), _bgr(it.get("stroke", ""))]) is None)
     assigned = match_bubbles(boxes, cands, W, H, far_ok)
+    # Numaralı işaretle çevrilen öğe: yeri kesin (adayın yazı alanı) — aynı adayı yeniden bul.
+    for n_it, it in enumerate(items):
+        mb = it.get("mark_box")
+        if not mb or boxes[n_it] is None:
+            continue
+        t, l, h, w = mb
+        want = (l * W / 100, t * H / 100, (l + w) * W / 100, (t + h) * H / 100)
+        best = max(range(len(cands)), key=lambda j: _iou(want, cands[j]["text_bbox"]), default=None)
+        if best is not None and _iou(want, cands[best]["text_bbox"]) >= 0.5:
+            assigned[n_it] = best
     for n_it, it in enumerate(items):
         o = {**it, "mcolor": it.get("color", ""), "mstroke": it.get("stroke", "")}  # modelin dediği (yeniden dizgi için)
         y0, x0, y1, x1 = it["box"]
@@ -489,3 +507,34 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
         o["pi"] = len(patches)
         patches.append(enc.tobytes())
     return out, patches, (W, H)
+
+
+def annotate(img: np.ndarray, cands: list[dict], max_side: int = 1600) -> bytes:
+    """Modele gönderilecek işaretli sayfa: her adayın yazısı numaralı bir çerçeveyle gösterilir (model yazının yerini
+    bulmak zorunda kalmaz, yalnız okuyup çevirir). JPEG döner."""
+    import cv2
+
+    H, W = img.shape[:2]
+    k = min(1.0, max_side / max(H, W))
+    out = cv2.resize(img, (int(W * k), int(H * k)), interpolation=cv2.INTER_AREA) if k < 1 else img.copy()
+    th = max(2, int(round(2 * k * max(H, W) / 1200)))
+    for i, c in enumerate(cands, 1):
+        x0, y0, x1, y1 = (int(v * k) for v in c["text_bbox"])
+        cv2.rectangle(out, (x0 - 3, y0 - 3), (x1 + 3, y1 + 3), (0, 0, 230), th)
+        label = str(i)
+        fs = max(0.5, 0.55 * max(H, W) * k / 1200)
+        (tw, tht), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, fs, 2)
+        lx, ly = max(0, x0 - 3), max(tht + 4, y0 - 5)
+        cv2.rectangle(out, (lx, ly - tht - 4), (lx + tw + 4, ly + 2), (0, 0, 230), -1)
+        cv2.putText(out, label, (lx + 2, ly - 1), cv2.FONT_HERSHEY_SIMPLEX, fs, (255, 255, 255), 2, cv2.LINE_AA)
+    ok, enc = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    return enc.tobytes()
+
+
+def decode(blob: bytes) -> np.ndarray:
+    import cv2
+
+    img = cv2.imdecode(np.frombuffer(blob, np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValueError("görsel okunamadı")
+    return img
