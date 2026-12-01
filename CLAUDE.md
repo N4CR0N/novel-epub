@@ -13,7 +13,7 @@ Depo herkese açık (MIT lisansı): gizli bilgi, kişisel bilgi, sunucu adresi a
 - `gelistir.bat` (Windows): .venv kurar, uygulamayı **kaynak koddan** pencerede açar. Kod değişince pencereyi kapat-aç.
 - Elle: `python -m venv .venv && .venv\Scripts\pip install -r requirements.txt pywebview pytest`, sonra
   `.venv\Scripts\python uygulama.py` (pencere) ya da `python -m novel_epub` (tarayıcıda, 127.0.0.1:5000).
-- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 167 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
+- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 169 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
 - Veri klasörü: exe/kaynak klasöründe `kutuphane/` varsa orası; yoksa `Belgeler\Novel EPUB` (eski sürüm) varsa o, yoksa
   `Belgeler\WebNovel Downloader & Translator` (`NOVEL_EPUB_HOME` ile değişir).
   İçinde: `kutuphane/<kaynak>-<kitap>/` (ham/, ceviri[-dil]/, ceviri_eski/, sozluk[-dil].json, hafiza[-dil].json,
@@ -205,7 +205,7 @@ Aynı kitaba ikinci iş açılmaz (409 + süren işin id'si; `pipeline._ACTIVE_B
   (`source: "tr"`), yoksa İngilizcesinden çeviri. Kullanıcı kararı (2026-12-01): çeviri yok, hazır Türkçeler kullanılır:
   `turkce --en-cok 50` MangaDex'te en çok takip edilen ve ≥15 hazır Türkçe bölümü olanları ekler (`rank`), bölümleri ağsız
   "hazır" işaretler (`mark_turkish`, sayfalar okurken at-home'dan), seri başına 2 örnek bölümle kalite denetimi (`tr_qc`,
-  puan <3 sitede gizli); `guncelle` yeni Türkçe bölümleri ekler. Türk manga siteleri: MangaDenizi sayfa görsellerini
+  puan <3 sitede gizli); `guncelle` yeni Türkçe bölümleri ekler. Kullanıcı (2026-12-01): popüler **tamamlanmış** seriler öncelikli: `turkce --tamamlanan` (MangaDex status=completed, Türkçe bölüm/İngilizce+Türkçe bölüm ≥ `--en-az-oran` 0.8); sıralama takipçi sayısıyla (`follows`, `/statistics/manga`), `/manga?durum=tamamlanan|devam`. `denetle` QC'siz serileri denetler. Sunucuda günlük `novel-manga-guncelle.timer` (kullanıcı onayladı) `guncelle` çalıştırır. Türk manga siteleri: MangaDenizi sayfa görsellerini
   karıştırıyor (scramble/seed) → korumayı aşmak sayılır, kullanılmaz; manga-tr DDoS-Guard, sadscans/mangawt/golgebahcesi
   Cloudflare 403; uzaymanga/afroditscans/trmanga açık ama çoğu manhwa. CLI `python -m novel_epub.manga --klasor kutuphane-manga populer|ekle
   <link>|guncelle|cevir <slug> [--ilk --son --en-cok --model --makine --yeniden]`. Site: sağ üstte Mangalar/Noveller

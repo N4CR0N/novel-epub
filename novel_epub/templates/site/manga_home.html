@@ -3,7 +3,12 @@
 {% block main %}
 <section class="block first">
   <div class="block-head"><h1>{% if q %}"{{ q }}" için mangalar{% else %}Mangalar{% endif %}</h1></div>
-  <p class="muted">Sayfalar özgün çizimleriyle gelir; konuşma balonlarının üstünde Türkçesi yazar. Okurken "Orijinal"e basarak İngilizcesini görebilirsin.</p>
+  <p class="muted">Hazır Türkçe hayran çevirileri; en çok takip edilenler önce.</p>
+  <nav class="chips" aria-label="Duruma göre">
+    <a class="chip{% if not durum %} on{% endif %}" href="{{ url_for('manga_home', q=q or None) }}">Hepsi ({{ counts.hepsi }})</a>
+    <a class="chip{% if durum == 'tamamlanan' %} on{% endif %}" href="{{ url_for('manga_home', durum='tamamlanan', q=q or None) }}">Tamamlananlar ({{ counts.tamamlanan }})</a>
+    <a class="chip{% if durum == 'devam' %} on{% endif %}" href="{{ url_for('manga_home', durum='devam', q=q or None) }}">Devam edenler ({{ counts.hepsi - counts.tamamlanan }})</a>
+  </nav>
 </section>
 {% if cont %}
 <section class="block">
@@ -20,6 +25,6 @@
 <section class="block">
   {% if mangas %}
   <ul class="shelf">{% for m in mangas %}{% include "_manga_card.html" %}{% endfor %}</ul>
-  {% else %}<p class="empty">{{ 'Bu aramaya uyan manga yok.' if q else 'Henüz manga eklenmedi.' }}</p>{% endif %}
+  {% else %}<p class="empty">{{ 'Bu aramaya uyan manga yok.' if q else ('Bu grupta manga yok.' if durum else 'Henüz manga eklenmedi.') }}</p>{% endif %}
 </section>
 {% endblock %}
