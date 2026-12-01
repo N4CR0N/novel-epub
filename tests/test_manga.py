@@ -420,3 +420,28 @@ def test_cut_off_answer_asks_missing_pages_again():
     pages, _ = manga.translate_marked(images, [[cand]] * 4, [(100, 100)] * 4, {}, [], ["gemini/iyi"],
                                       complete=complete, log=lambda *a: None)
     assert asked == [4, 1, 1] and all(p["items"] for p in pages)
+
+
+def test_daily_budget_stops_manga_and_skips_overload_errors(tmp_path, monkeypatch):
+    budget = manga.DailyBudget(tmp_path / "sayac.json", 2)
+    monkeypatch.setattr(manga, "BUDGET", budget)
+    monkeypatch.setattr(manga.time, "sleep", lambda s: None)
+
+    class Busy(Exception):
+        status_code = 503
+
+    calls = []
+
+    def complete(model, messages, **kw):
+        calls.append(model)
+        if len(calls) == 1:
+            raise Busy("overloaded")  # yoğunluk kotadan düşmez, sayılmaz
+        return _reply({"ok": True})
+
+    parts = [{"type": "text", "text": "Lorem"}]
+    assert manga._ask(parts, ["gemini/iyi"], complete, log=lambda *a: None)[0] == {"ok": True}
+    assert budget.used() == 1
+    manga._ask(parts, ["gemini/iyi"], complete, log=lambda *a: None)
+    with pytest.raises(manga.BudgetExhausted):
+        manga._ask(parts, ["gemini/iyi"], complete, log=lambda *a: None)
+    assert len(calls) == 3 and budget.used() == 2
