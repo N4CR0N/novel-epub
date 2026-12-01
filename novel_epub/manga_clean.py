@@ -173,10 +173,23 @@ def _zone_bubbles(img: np.ndarray, zone: np.ndarray, H: int, W: int) -> list[dic
         shape &= ~art_d
         bg = np.median(img[y:y + h, x:x + w][sub].reshape(-1, 3).astype(np.float32), axis=0)
         clusters = []
+        comp_cluster = {}  # yazı benzeri delik → küme
+        for k in idx:
+            if textlike[k]:
+                hx, hy, hw, hh, _ha = hs[k]
+                comp_cluster.setdefault(int(ql[hy + hh // 2, hx + hw // 2]), []).append(k)
         for g in range(1, q):
             gx, gy, gw, gh, _ga = qs[g]
             cl = (ql == g) & text_all
-            if cl.sum() < 20 or gh < glyph * 0.8:
+            comps = comp_cluster.get(g, [])
+            if cl.sum() < 20 or gh < glyph * 0.8 or len(comps) < 3:
+                continue
+            # yazıya benziyor mu: harflerin boyu birbirine yakın, küme seyrek değil/dolu değil, en az iki harf genişliğinde
+            hts = hs[comps, 3].astype(np.float32)
+            mh = float(np.median(hts))
+            even = float(((hts >= 0.6 * mh) & (hts <= 1.6 * mh)).mean())
+            dens = cl.sum() / max(1, gw * gh)
+            if even < 0.6 or not 0.06 <= dens <= 0.65 or gw < 2 * mh:
                 continue
             clusters.append((g, cl))
         if not clusters:
