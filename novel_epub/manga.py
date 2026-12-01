@@ -103,7 +103,7 @@ def fetch_info(mid: str) -> dict:
             "genres": [t["attributes"]["name"].get("en", "") for t in a.get("tags") or []
                        if t["attributes"].get("group") in ("genre", "theme")],
             "cover_url": f"https://uploads.mangadex.org/covers/{mid}/{cover}.512.jpg" if cover else "",
-            "content_rating": a.get("contentRating") or ""}
+            "content_rating": a.get("contentRating") or "", "last_chapter": a.get("lastChapter") or ""}
 
 
 def _feed(mid: str, lang: str) -> dict[str, dict]:
@@ -185,6 +185,27 @@ def popular(limit: int = 40, lang: str = "en", offset: int = 0, status: str = ""
              "lang": m["attributes"].get("originalLanguage")} for m in d.get("data") or []]
 
 
+def original_length(mid: str, last_chapter: str = "") -> int:
+    """Serinin aslındaki bölüm sayısı (yaklaşık): yazar bitirdiyse MangaDex'in son bölüm alanı, yoksa herhangi bir dilde
+    yüklenmiş en büyük tam sayı bölüm numarası (ara bölümler, .5'ler sayılmaz)."""
+    try:
+        last = int(float(last_chapter))
+    except (TypeError, ValueError):
+        last = 0
+    vols = _get(f"{API}/manga/{mid}/aggregate").get("volumes") or {}
+    vols = vols.values() if isinstance(vols, dict) else vols
+    top = 0
+    for v in vols:
+        for num in (v.get("chapters") or {}):
+            try:
+                n = float(num)
+            except ValueError:
+                continue
+            if n == int(n):
+                top = max(top, int(n))
+    return max(last, top)
+
+
 def chapter_count(mid: str, lang: str = "") -> int:
     """Bölüm sayısı (MangaDex aggregate; dil verilmezse bütün dillerdeki farklı bölüm numaraları)."""
     vols = _get(f"{API}/manga/{mid}/aggregate", [("translatedLanguage[]", lang)] if lang else []).get("volumes") or {}
@@ -263,6 +284,10 @@ def add(store: MangaStore, link: str) -> str:
     slug = slug or slugify(info["title"], mid)
     info["chapters"] = fetch_chapters(mid)
     info["updated"] = int(time.time())
+    try:
+        info["original"] = original_length(mid, info.get("last_chapter", ""))
+    except Exception:  # noqa: BLE001 — bilinmezse sitede yalnız elimizdeki bölüm sayısı görünür
+        pass
     # Güncellemede bizim eklediğimiz alanlar (kalite denetimi, takipçi sayısı, sıra…) korunur.
     old = store.meta(slug) or {}
     store.save_meta(slug, {**old, **info})

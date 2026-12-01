@@ -739,10 +739,14 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         out = []
         for slug in mstore.slugs():
             m = mstore.meta(slug) or {}
-            if (m.get("tr_qc") or {}).get("score", 5) < 3:
-                continue  # hazır Türkçesi kalite denetiminden geçmedi
+            if (m.get("tr_qc") or {}).get("score", 5) < 3 and not m.get("show"):
+                continue  # hazır Türkçesi kalite denetiminden geçmedi (yönetici elle açabilir: "show")
             done = mstore.translated(slug)
-            total = len(m.get("chapters") or [])
+            if not done:
+                continue  # okunacak Türkçe bölüm yok
+            # Toplam: serinin aslındaki bölüm sayısı (MangaDex'te İngilizcesi telif yüzünden kaldırılmış seride elimizdeki
+            # liste yalnız Türkçe bölümlerden oluşur; 21/21 tamamlanmış gibi görünmesin, 21/205 görünsün).
+            total = max(len(m.get("chapters") or []), int(m.get("original") or 0))
             out.append({"slug": slug, "title": m.get("title") or slug, "status": m.get("status") or "",
                         "year": m.get("year"), "genres": m.get("genres") or [], "authors": m.get("authors") or [],
                         "done": len(done), "total": total, "top": max(done) if done else 0,

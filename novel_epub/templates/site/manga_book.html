@@ -12,7 +12,9 @@
       <h1>{{ m.title }}</h1>
       {% if m.alt %}<p class="alt-names">{{ m.alt[:4]|join(' · ') }}</p>{% endif %}
       {% if m.authors %}<p class="muted">{{ m.authors|join(', ') }}</p>{% endif %}
-      <p class="small muted">{{ done }} / {{ (m.chapters or [])|length }} bölüm Türkçe{% if mine %}, sen {{ mine.chapter }}. bölümdesin{% endif %}</p>
+      {% set total = [(m.chapters or [])|length, m.original or 0]|max %}
+      <p class="small muted">{{ done }} / {{ total }} bölüm Türkçe{% if mine %}, sen {{ mine.chapter }}. bölümdesin{% endif %}</p>
+      {% if done < total * 0.9 %}<p class="small muted">Serinin aslı yaklaşık {{ total }} bölüm; hazır Türkçesi yalnız {{ done }} bölüm. Kalanı henüz Türkçeye çevrilmemiş ya da telif nedeniyle kaldırılmış.</p>{% endif %}
       <div class="actions">
         {% if mine %}<a class="button" href="{{ url_for('manga_read', slug=slug, index=mine.chapter) }}">Devam et: Bölüm {{ mine.chapter }}</a>
         {% elif first_ready %}<a class="button" href="{{ url_for('manga_read', slug=slug, index=first_ready) }}">Okumaya başla</a>{% endif %}
@@ -30,7 +32,7 @@
       {% if m.authors %}<div><dt>Yazar / çizer</dt><dd>{{ m.authors|join(', ') }}</dd></div>{% endif %}
       <div><dt>Orijinal dil</dt><dd>{{ {'ja': 'Japonca (manga)', 'ko': 'Korece (manhwa)', 'zh': 'Çince (manhua)', 'zh-hk': 'Çince (manhua)'}.get(m.lang, m.lang) }}</dd></div>
       {% if m.status %}<div><dt>Durum</dt><dd>{{ MANGA_STATUS.get(m.status, m.status) }}{% if m.year %} · {{ m.year }}'de başladı{% endif %}</dd></div>{% endif %}
-      <div><dt>Bölüm</dt><dd>{{ (m.chapters or [])|length }} ({{ done }} Türkçe)</dd></div>
+      <div><dt>Bölüm</dt><dd>{{ total }}{% if m.original %} (aslı){% endif %}, {{ done }} Türkçe</dd></div>
     </dl>
   </section>
   <section class="chapters" id="bolumler">
