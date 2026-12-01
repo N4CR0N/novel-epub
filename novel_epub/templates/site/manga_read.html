@@ -38,13 +38,13 @@
   {% for p in pages %}
   <figure class="mpage">
     {% if p.url %}<img class="page-img" data-file="{{ p.file }}" src="{{ p.url }}" alt="Sayfa {{ loop.index }}" loading="{{ 'eager' if loop.index < 3 else 'lazy' }}" referrerpolicy="no-referrer">{% endif %}
-    {% for it in p['items'] %}
+    {% for it in p['items'] if not it.skip %}
     <div class="it" data-it>
       {% if it.patch and it.patch_file %}<img class="patch" alt="" loading="lazy" src="{{ url_for('manga_patch', slug=slug, index=ch.index, name=it.patch_file) }}"
            style="top: {{ it.patch[0] }}%; left: {{ it.patch[1] }}%; height: {{ it.patch[2] }}%; width: {{ it.patch[3] }}%">{% endif %}
-      {% if it.tr %}<div class="tx k-{{ it.kind }}{% if it.italic %} i{% endif %}{% if it.bold %} b{% endif %}{% if it.caps %} caps{% endif %}{% if not it.patch_file %} bare{% endif %}"
-           lang="tr" title="{{ it.text }}" data-fs="{{ it.fs or 0 }}"
-           style="top: {{ it.area[0] }}%; left: {{ it.area[1] }}%; height: {{ it.area[2] }}%; width: {{ it.area[3] }}%;{% if it.color %} --c: {{ it.color }};{% endif %}{% if it.stroke %} --s: {{ it.stroke }};{% endif %}{% if it.angle %} --a: {{ it.angle }}deg;{% endif %}"><span>{{ it.tr }}</span></div>{% endif %}
+      {% if it.tr %}<div class="tx k-{{ it.kind }}{% if it.italic %} i{% endif %}{% if it.bold %} b{% endif %}{% if it.caps %} caps{% endif %}{% if it.card %} card{% endif %}{% if not it.patch_file %} bare{% endif %}"
+           lang="tr" title="{{ it.text }}" data-fs="{{ it.fs or 0 }}"{% if it.max %} data-max="{{ it.max|join(',') }}"{% endif %}
+           style="top: {{ it.area[0] }}%; left: {{ it.area[1] }}%; height: {{ it.area[2] }}%; width: {{ it.area[3] }}%;{% if it.color %} --c: {{ it.color }};{% endif %}{% if it.stroke %} --s: {{ it.stroke }};{% endif %}{% if it.angle %} --a: {{ it.angle }}deg;{% endif %}"><span>{{ it.tr|hy }}</span></div>{% endif %}
     </div>
     {% endfor %}
   </figure>

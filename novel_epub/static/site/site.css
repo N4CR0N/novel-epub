@@ -853,7 +853,7 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 .mpage .page-img { display: block; width: 100%; height: auto; background: var(--surface); min-height: 20rem; }
 .mpage .page-img[src] { min-height: 0; }
 .mpage .page-img.broken { min-height: 6rem; }
-.mpage .patch { position: absolute; display: block; pointer-events: none; }
+.mpage .patch { position: absolute; display: block; pointer-events: none; z-index: 1; }
 /* Türkçe dizgi: renk/kontur/açı özgünden; boy JS ile özgün boydan başlayıp alana sığana dek küçülür (taşmaz) */
 .mpage .tx { position: absolute; display: flex; align-items: center; justify-content: center; overflow: hidden;
   text-align: center; line-height: 1.08; color: var(--c, #111); cursor: pointer; transform: rotate(var(--a, 0deg));
@@ -869,6 +869,8 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 .mpage .tx.k-el { font-family: "Caveat", "Shantell Sans", cursive; font-weight: 700; line-height: 1; }
 .mpage .tx.k-efekt { font-family: "Bangers", "Shantell Sans", Impact, sans-serif; font-weight: 400; letter-spacing: .03em; line-height: 1; }
 .mpage .tx[style*="--s"] { -webkit-text-stroke: .1em var(--s); paint-order: stroke fill; }
+.mpage .tx { z-index: 2; }
+.mpage .tx.card span { text-shadow: none; }
 .mpage .tx.bare { text-shadow: 0 0 2px var(--s, #fff), 0 0 3px var(--s, #fff), 0 0 1px var(--s, #fff); }
 .mpage .it.peek .tx, .mpage .it.peek .patch, .overlay-off .mpage .tx, .overlay-off .mpage .patch { opacity: 0; }
 .overlay-off .mpage .tx { pointer-events: none; }

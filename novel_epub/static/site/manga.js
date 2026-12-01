@@ -5,23 +5,36 @@
   if (!art) return;
 
   function fits(b, s) { return s.scrollHeight <= b.clientHeight + 1 && s.scrollWidth <= b.clientWidth + 1; }
-  function fit(b) {
-    var s = b.firstElementChild, fig = b.closest(".mpage");
-    var img = fig && fig.querySelector(".page-img");
-    if (!img || !img.clientHeight) return;
-    var orig = parseFloat(b.dataset.fs || "0") * img.clientHeight / 100;  // özgün yazının boyu (px)
-    var hi = orig > 4 ? orig : Math.max(10, Math.min(24, b.clientHeight / 2.2));
-    var lo = Math.max(6, Math.min(hi * 0.5, 9));
+  // Yazı boyu: özgün yazının boyundan başlar, kelimeyi bölmeden (uzun kelimede yalnız hece sınırından) sığana dek
+  // küçülür. Okunaklı en küçük boyda bile sığmazsa alan balonun içinde büyütülür (data-max); yine olmazsa daha da
+  // küçülür. Böylece Türkçe hiçbir zaman balondan taşmaz.
+  function search(b, s, lo, hi) {
     s.style.fontSize = hi + "px";
-    if (fits(b, s)) return;
+    if (fits(b, s)) return hi;
     var best = 0, a = lo, z = hi;
-    for (var k = 0; k < 9; k++) {
+    for (var k = 0; k < 10; k++) {
       var mid = (a + z) / 2;
       s.style.fontSize = mid + "px";
       if (fits(b, s)) { best = mid; a = mid; } else z = mid;
     }
     s.style.fontSize = (best || lo) + "px";
-    b.classList.toggle("tight", !best);
+    return best;
+  }
+  function fit(b) {
+    var s = b.firstElementChild, fig = b.closest(".mpage");
+    var img = fig && fig.querySelector(".page-img");
+    if (!img || !img.clientHeight) return;
+    var orig = parseFloat(b.dataset.fs || "0") * img.clientHeight / 100;  // özgün yazının boyu (px)
+    var hi = orig > 4 ? Math.min(orig, b.clientHeight * 0.9) : Math.max(10, Math.min(24, b.clientHeight / 2.2));
+    var readable = Math.max(7, Math.min(hi * 0.55, 10));
+    if (search(b, s, readable, hi)) { b.classList.remove("tight"); return; }
+    if (b.dataset.max && !b.dataset.grown) {
+      var m = b.dataset.max.split(",");
+      b.style.top = m[0] + "%"; b.style.left = m[1] + "%"; b.style.height = m[2] + "%"; b.style.width = m[3] + "%";
+      b.dataset.grown = "1";
+      if (search(b, s, readable, hi)) return;
+    }
+    b.classList.toggle("tight", !search(b, s, 5, readable));
   }
   function fitAll(root) { (root || art).querySelectorAll(".tx").forEach(fit); }
   art.querySelectorAll(".page-img").forEach(function (img) {
