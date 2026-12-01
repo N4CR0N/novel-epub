@@ -65,25 +65,36 @@ def english_names(slug: str, title: str, alts: list[str]) -> list[str]:
 
 
 # --- dış kaynaklar ------------------------------------------------------------------------------------------------
+def _loose(name: str) -> str:
+    """"The/A" ve noktalama olmadan anahtar ("Lord of the Mysteries" ~ "Lord of Mysteries")."""
+    return norm(re.sub(r"\b(the|a|an)\b", " ", (name or "").lower()))
+
+
 def webnovel(f: Fetcher, names: list[str]) -> dict | None:
-    """Webnovel'de birebir aynı adlı kitabın puanı: {"url", "score", "count", "views"} (5 üzerinden)."""
+    """Webnovel'de aynı adlı kitap (birden çok kopya varsa oyu en çok olan, yani resmî yayın):
+    {"url", "score", "count", "views"} (5 üzerinden)."""
     from .site import parse_rating
 
-    for name in names[:3]:
-        key = norm(name)
-        if len(key) < 4:
+    keys = {_loose(n) for n in names if len(_loose(n)) >= 4}
+    found: list[str] = []
+    for name in names[:2]:
+        if len(_loose(name)) < 4:
             continue
         html = f.get("https://www.webnovel.com/search?keywords=" + urllib.parse.quote(name)).text
         for slug, bid in dict.fromkeys(re.findall(r'href="/book/([a-z0-9-]+)_(\d{8,})"', html)):
-            if norm(slug) != key:
-                continue
             url = f"https://www.webnovel.com/book/{slug}_{bid}"
-            page = f.get(url).text
-            rate = parse_rating(page)
-            pv = re.search(r'"pvNum"\s*:\s*"?(\d+)', page)
-            return {"url": url, "score": rate[0] if rate else None, "count": rate[1] if rate else 0,
-                    "views": int(pv.group(1)) if pv else 0}
-    return None
+            if _loose(slug.replace("-", " ")) in keys and url not in found:
+                found.append(url)
+    best = None
+    for url in found[:4]:
+        page = f.get(url).text
+        rate = parse_rating(page)
+        pv = re.search(r'"pvNum"\s*:\s*"?(\d+)', page)
+        got = {"url": url, "score": rate[0] if rate else None, "count": rate[1] if rate else 0,
+               "views": int(pv.group(1)) if pv else 0}
+        if not best or (got["count"], got["views"]) > (best["count"], best["views"]):
+            best = got
+    return best
 
 
 def qidian(f: Fetcher, names: list[str]) -> dict | None:
