@@ -20,6 +20,10 @@ class Cancelled(Exception):
     pass
 
 
+# Çeviri sonrası denetim bu kadar bölüm birikince tek seferde yapılır (onarım istekleri 40 paragraflık).
+REVIEW_EVERY = 10
+
+
 @dataclass
 class Options:
     url: str
@@ -544,6 +548,7 @@ class Job:
                 stop_reason = str(e)
 
         # 2) Çevrilmemiş bölümler: çevir (+ redakte et).
+        review_queue: list[int] = []
         failed: list[int] = []
         streak = 0
         translated_now = 0
@@ -593,10 +598,15 @@ class Job:
                 except FatalError:
                     raise
             if outs and not stop_reason:
-                try:
-                    review([d.index for d in outs], max(8, len(outs)))  # paket tek denetim isteğinde
-                except QuotaExhausted as e:
-                    stop_reason = str(e)  # denetim sonraki "denetle" çalıştırmasında
+                # Denetim birkaç paket birikince yapılır: sorunlu paragraflar 40'arlı tek istekte onarılır (her pakete
+                # ayrı denetim isteği, isteklerin ~%40'ını 1–5 paragraf için harcıyordu).
+                review_queue.extend(d.index for d in outs)
+                if len(review_queue) >= REVIEW_EVERY:
+                    try:
+                        review(review_queue, len(review_queue))
+                    except QuotaExhausted as e:
+                        stop_reason = str(e)  # denetim sonraki "denetle" çalıştırmasında
+                    review_queue.clear()
             streak = streak + 1 if missed and not outs else 0
             if streak >= 3:
                 self.log("  Art arda 3 istek başarısız; 5 dk bekleyip devam ediliyor")
@@ -632,6 +642,13 @@ class Job:
                 except QuotaExhausted as e:
                     stop_reason = str(e)
                     break
+
+        if review_queue and not stop_reason:  # birikmiş denetim
+            try:
+                review(review_queue, len(review_queue))
+            except QuotaExhausted as e:
+                stop_reason = str(e)
+            review_queue.clear()
 
         if stop_reason:
             if not results:

@@ -494,7 +494,7 @@ class Translator:
         self.temperature = DEFAULT_TEMPERATURE
         self.book_notes = ""  # kitaba özel çeviri talimatı (talimat.txt)
         self.style = ""  # türe göre hazır istem (STYLE_PRESETS anahtarı)
-        self.budget = START_BUDGET
+        self._budgets: dict[str, int] = {}  # paket bütçesi model başına (bkz. budget)
         self.ratio = dict(START_RATIO)
         self.thought_tokens = 2000.0  # düşünme token'ı ortalaması (yanıt tavanından yer)
         self.last_usage: tuple[int, int] | None = None
@@ -822,6 +822,19 @@ class Translator:
     def estimate_tokens(self, ch: Chapter) -> int:
         kind, n = self.source_units(ch)
         return int(n * self.ratio[kind]) + 60  # başlık + JSON payı
+
+    @property
+    def budget(self) -> int:
+        """Paket bütçesi model başına öğrenilir: yanıt tavanı küçük bir yedek modelde (ör. DeepSeek) kesilen yanıt
+        bütçeyi küçültünce, kota yenilenip Gemini'ye dönüldüğünde günde 20 istekli en iyi model istek başına 1–2 bölümle
+        harcanıyordu; artık her model kendi bütçesiyle başlar."""
+        return getattr(self, "_budgets", {}).get(getattr(self, "model", ""), START_BUDGET)
+
+    @budget.setter
+    def budget(self, value: int) -> None:
+        if not hasattr(self, "_budgets"):
+            self._budgets = {}
+        self._budgets[getattr(self, "model", "")] = int(value)
 
     def effective_budget(self) -> int:
         # Düşünme token'ları da yanıt tavanından yer; tavanı aşmayacak şekilde kırp.
