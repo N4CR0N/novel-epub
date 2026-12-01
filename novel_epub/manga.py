@@ -330,6 +330,26 @@ Yalnız JSON döndür: {{"pages": [{{"page": 1, "skip": false, "items": [{{"box"
 "kind": "balon", "color": "#000000", "stroke": "", "italic": false, "bold": false, "caps": true, "angle": 0, "lines": 2}}]}}],
 "terms": [{{"src": "...", "tr": "..."}}]}}"""
 
+PROMPT_MARKS = """Sen deneyimli bir manga çevirmenisin. Sana bir mangadan sırayla {n} sayfa veriliyor (sayfa 1–{n}).
+Sayfalardaki yazı alanları kırmızı çerçeve ve numarayla işaretlendi; numaralar her sayfada 1'den başlar
+(sayfa başına işaret sayısı: {marks}). Bazı işaretlerde yazı olmayabilir (çizimin açık renkli bir parçası): onları atla.
+Her yazılı işaret için "marks" listesine:
+- "id": işaretin numarası
+- "text": çerçevedeki özgün metin
+- "tr": Türkçesi: doğal, gündelik konuşma dili; özgün metinden belirgin uzun olmasın; karakterin konuşma tarzını koru
+- "kind": "balon" (konuşma), "dusunce", "anlatim" (kutu), "bagirma", "yazi" (tabela/ekran), "el" (el yazısı),
+  "efekt" (ses efekti) ya da "kredi" (çeviri grubunun künyesi, bağış/Discord/site reklamı; bölüm başlığı kredi değildir)
+- "italic", "bold", "caps" (özgün yazı tamamen büyük harfse true)
+İşaretlenmemiş ama okunması gereken yazı varsa (çizim üstündeki anlatım, işaretlenmemiş balon, bölüm başlığı) onu
+"extra" listesine ekle: "box" yalnız harflerin kapladığı alan [ymin, xmin, ymax, xmax], 0–1000 ölçeğinde tam sayılar;
+"text", "tr", "kind", "color" ("#rrggbb"), "stroke" (kontur rengi ya da ""), "italic", "bold", "caps", "lines".
+Ses efektlerini ve künyeyi "extra"ya ekleme. Sayfada hikâye yoksa (yalnız künye/bağış/reklam sayfası) "skip": true.
+Adları ve terimleri aşağıdaki sözlükle tutarlı çevir; yeni karakter, yer ya da teknik adı geçerse "terms" alanına ekle.
+Sözlük: {glossary}
+Bir önceki sayfaların son satırları (bağlam): {context}
+Yalnız JSON döndür: {{"pages": [{{"page": 1, "skip": false, "marks": [{{"id": 1, "text": "...", "tr": "...",
+"kind": "balon", "italic": false, "bold": false, "caps": true}}], "extra": []}}], "terms": [{{"src": "...", "tr": "..."}}]}}"""
+
 QC_PROMPT = """Aşağıdaki {n} sayfa, bir mangaya yapılmış hazır bir Türkçe hayran çevirisinden örnek sayfalar (sayfa 1–{n}).
 Değerlendir:
 - "turkish": balonlardaki yazılar Türkçe mi (true/false)
@@ -440,6 +460,63 @@ def translate_pages(images: list[tuple[bytes, str]], glossary: dict, context: li
     return pages, {"model": model, "terms": terms}
 
 
+def translate_marked(images: list[tuple[bytes, str]], cands: list[list[dict]], sizes: list[tuple[int, int]],
+                     glossary: dict, context: list[str], models: list[str], complete=None,
+                     log=print) -> tuple[list[dict], dict]:
+    """İşaretli sayfalarla çeviri: images işaretli JPEG'ler, cands sayfa başına aday balonlar (manga_clean.page_bubbles),
+    sizes tam görsel boyları. Döner: ([{skip, items}], {model, terms}); işaretli öğelerde "mark_box" (kesin yer)."""
+    marks = ", ".join(f"sayfa {k + 1}: {len(c)}" for k, c in enumerate(cands))
+    prompt = PROMPT_MARKS.format(n=len(images), marks=marks, glossary=json.dumps(glossary, ensure_ascii=False)[:4000],
+                                 context=json.dumps(context[-6:], ensure_ascii=False))
+    data, model = _ask(_image_parts(prompt, images), models, complete, log, max_tokens=16000)
+    pages: list[dict] = [{"skip": False, "items": []} for _ in images]
+    for page in data.get("pages") or []:
+        try:
+            i = int(page.get("page")) - 1
+        except (TypeError, ValueError):
+            continue
+        if not 0 <= i < len(images):
+            continue
+        pages[i]["skip"] = bool(page.get("skip"))
+        W, H = sizes[i]
+        for m in page.get("marks") or []:
+            try:
+                c = cands[i][int(m.get("id")) - 1]
+            except (TypeError, ValueError, IndexError):
+                continue
+            kind = str(m.get("kind") or "balon")[:10]
+            kind = kind if kind in KINDS else "balon"
+            tr = str(m.get("tr") or "").strip()
+            if not tr and kind != "kredi":
+                continue
+            x0, y0, x1, y1 = c["text_bbox"]
+            o = {"box": [int(y0 * 1000 / H), int(x0 * 1000 / W), int(y1 * 1000 / H), int(x1 * 1000 / W)],
+                 "mark_box": [round(y0 * 100 / H, 3), round(x0 * 100 / W, 3), round((y1 - y0) * 100 / H, 3),
+                              round((x1 - x0) * 100 / W, 3)],
+                 "text": str(m.get("text") or "")[:400], "tr": "" if kind == "kredi" else tr[:500], "kind": kind}
+            for k in ("italic", "bold", "caps"):
+                if k in m:
+                    o[k] = m[k]
+            o["angle"] = 0.0
+            pages[i]["items"].append(o)
+        for it in page.get("extra") or []:
+            box = _clean_box(it.get("box"))
+            kind = str(it.get("kind") or "anlatim")[:10]
+            kind = kind if kind in KINDS else "anlatim"
+            tr = str(it.get("tr") or "").strip()
+            if not box or not tr or kind in ("efekt", "kredi"):
+                continue
+            o = {"box": box, "text": str(it.get("text") or "")[:400], "tr": tr[:500], "kind": kind, "extra": True}
+            for k in STYLE_KEYS:
+                if k in it:
+                    o[k] = it[k]
+            o["angle"] = 0.0
+            pages[i]["items"].append(o)
+    terms = {str(t.get("src")): str(t.get("tr")) for t in data.get("terms") or []
+             if isinstance(t, dict) and t.get("src") and t.get("tr")}
+    return pages, {"model": model, "terms": terms}
+
+
 def _layout(page: dict, blob: bytes | None, patch_dir: Path, pno: int, log=print) -> dict:
     """Sayfanın dizgi bilgileri: özgün yazıyı silen yamalar + Türkçenin alanı, boyu ve rengi (manga_clean)."""
     items = page["items"]
@@ -464,7 +541,7 @@ def _layout(page: dict, blob: bytes | None, patch_dir: Path, pno: int, log=print
     return {"skip": False, "items": laid}
 
 
-MODEL_KEYS = ("box", "text", "tr", "kind") + STYLE_KEYS
+MODEL_KEYS = ("box", "text", "tr", "kind", "mark_box", "extra") + STYLE_KEYS
 
 
 def model_items(page: dict) -> list[dict]:
@@ -531,12 +608,36 @@ def translate_chapter(store: MangaStore, slug: str, chapter: dict, models: list[
         shutil.rmtree(patch_dir)
     out_pages: list[dict] = []
     model = ""
+    try:
+        from . import manga_clean as mc
+    except ImportError:  # numpy/opencv yok (masaüstü): model yazıların yerini kendisi bulur
+        mc = None
     for k in range(0, len(links["saver"]), PAGES_PER_REQUEST):
-        images = []
-        for u in links["saver"][k:k + PAGES_PER_REQUEST]:
+        images, fulls = [], []
+        for j, u in enumerate(links["saver"][k:k + PAGES_PER_REQUEST]):
             blob = get(u)
             images.append((blob, _mime(blob)))
-        pages, extra = translate_pages(images, glossary, context, models, complete, log)
+            full = None
+            if mc is not None:
+                try:
+                    full = get(links["full"][k + j]) if links.get("full") else blob
+                except Exception:
+                    full = blob
+            fulls.append(full)
+        prepared = None
+        if mc is not None:
+            # Yazı alanları önce görüntü işlemeyle bulunur, model numaralı işaretleri okuyup çevirir (yer kaymaz).
+            try:
+                imgs = [mc.decode(f) for f in fulls]
+                cands = [mc.page_bubbles(im) for im in imgs]
+                prepared = ([(mc.annotate(im, c), "image/jpeg") for im, c in zip(imgs, cands)], cands,
+                            [(im.shape[1], im.shape[0]) for im in imgs])
+            except Exception as e:  # görsel çözülemedi: eski yol (model yerleri kendisi bulur)
+                log(f"  işaretleme yapılamadı ({type(e).__name__}); işaretsiz çevriliyor")
+        if prepared:
+            pages, extra = translate_marked(prepared[0], prepared[1], prepared[2], glossary, context, models, complete, log)
+        else:
+            pages, extra = translate_pages(images, glossary, context, models, complete, log)
         model = extra["model"]
         new = {s: t for s, t in extra["terms"].items() if s not in glossary}
         if new:
@@ -544,8 +645,8 @@ def translate_chapter(store: MangaStore, slug: str, chapter: dict, models: list[
             store.save_glossary(slug, glossary)
         for j, page in enumerate(pages):
             pno = k + j
-            full = None
-            if page["items"] and not page["skip"]:
+            full = fulls[j]
+            if full is None and page["items"] and not page["skip"]:
                 try:
                     full = get(links["full"][pno]) if links.get("full") else images[j][0]
                 except Exception:
