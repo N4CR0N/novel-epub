@@ -157,20 +157,34 @@ def at_home(chapter_id: str) -> dict:
             "saver": [f"{base}/data-saver/{ch['hash']}/{f}" for f in ch["dataSaver"]]}
 
 
-def popular(limit: int = 40, lang: str = "en", offset: int = 0) -> list[dict]:
-    """En çok takip edilenler (o dilde bölümü olanlar)."""
+def popular(limit: int = 40, lang: str = "en", offset: int = 0, status: str = "") -> list[dict]:
+    """En çok takip edilenler (o dilde bölümü olanlar; `status="completed"` → yalnız tamamlanmış seriler)."""
     d = _get(f"{API}/manga", [("limit", str(min(100, limit))), ("offset", str(offset)), ("order[followedCount]", "desc"),
                               ("availableTranslatedLanguage[]", lang), ("hasAvailableChapters", "true")]
-             + [("contentRating[]", r) for r in RATINGS])
+             + [("contentRating[]", r) for r in RATINGS] + ([("status[]", status)] if status else []))
     return [{"id": m["id"], "title": _title(m["attributes"]), "status": m["attributes"].get("status"),
              "lang": m["attributes"].get("originalLanguage")} for m in d.get("data") or []]
 
 
-def turkish_count(mid: str) -> int:
-    """Hazır Türkçe bölüm sayısı (MangaDex aggregate)."""
-    vols = _get(f"{API}/manga/{mid}/aggregate", [("translatedLanguage[]", "tr")]).get("volumes") or {}
+def chapter_count(mid: str, lang: str = "") -> int:
+    """Bölüm sayısı (MangaDex aggregate; dil verilmezse bütün dillerdeki farklı bölüm numaraları)."""
+    vols = _get(f"{API}/manga/{mid}/aggregate", [("translatedLanguage[]", lang)] if lang else []).get("volumes") or {}
     vols = vols.values() if isinstance(vols, dict) else vols
     return sum(len(v.get("chapters") or {}) for v in vols)
+
+
+def turkish_count(mid: str) -> int:
+    """Hazır Türkçe bölüm sayısı."""
+    return chapter_count(mid, "tr")
+
+
+def follows(ids: list[str]) -> dict[str, int]:
+    """Takipçi sayıları (sitede popülerlik sırası; MangaDex statistics, 100'erli)."""
+    out: dict[str, int] = {}
+    for k in range(0, len(ids), 100):
+        d = _get(f"{API}/statistics/manga", [("manga[]", i) for i in ids[k:k + 100]]).get("statistics") or {}
+        out.update({i: int((v or {}).get("follows") or 0) for i, v in d.items()})
+    return out
 
 
 # --- depo ---------------------------------------------------------------------------------------------------------
@@ -524,23 +538,33 @@ def qc_manga(store: MangaStore, slug: str, models: list[str], complete=None, fet
 
 
 def import_turkish(store: MangaStore, limit: int, min_chapters: int = 15, models: list[str] | None = None,
-                   log=print, scan: int = 400) -> list[str]:
-    """En popüler, hazır Türkçe bölümü olan mangaları ekler (çeviri yok). `limit` seriye ulaşınca durur."""
+                   log=print, scan: int = 400, status: str = "", min_ratio: float = 0.0) -> list[str]:
+    """En popüler, hazır Türkçe bölümü olan mangaları ekler (çeviri yok). `limit` seriye ulaşınca durur.
+
+    `status="completed"`: yalnız tamamlanmış seriler; `min_ratio`: Türkçe bölüm sayısının bütün bölümlere oranı en az bu
+    kadar olmalı (ör. 0.8 → hikâyenin çoğu Türkçe okunabilsin)."""
     have = {(store.meta(s) or {}).get("id"): s for s in store.slugs()}
     added: list[str] = []
     for off in range(0, scan, 100):
-        for pos, m in enumerate(popular(100, "tr", off)):
+        page = popular(100, "tr", off, status)
+        stats = follows([m["id"] for m in page])
+        for pos, m in enumerate(page):
             if len(added) >= limit:
                 return added
             if m["id"] in have:
                 slug = have[m["id"]]
             else:
-                if turkish_count(m["id"]) < min_chapters:
+                tr = turkish_count(m["id"])
+                if tr < min_chapters:
                     continue
+                if min_ratio and tr < min_ratio * max(1, chapter_count(m["id"])):
+                    continue  # Türkçesi yarım kalmış
                 slug = add(store, m["id"])
             n = mark_turkish(store, slug)
             meta = store.meta(slug) or {}
-            meta["rank"] = off + pos + 1  # MangaDex takip sırası (sitede popülerlik)
+            if not status:
+                meta["rank"] = off + pos + 1  # MangaDex takip sırası
+            meta["follows"] = stats.get(m["id"], meta.get("follows", 0))  # sitede popülerlik
             store.save_meta(slug, meta)
             if models and "tr_qc" not in meta:
                 try:
@@ -589,6 +613,10 @@ def main(argv: list[str] | None = None) -> None:
     t.add_argument("--en-az-bolum", type=int, default=15)
     t.add_argument("--denetim-model", default=os.environ.get("NOVEL_EPUB_MANGA_MODELS", DEFAULT_MODELS),
                    help="kalite denetimi modeli (boş: denetim yok)")
+    t.add_argument("--tamamlanan", action="store_true", help="yalnız tamamlanmış seriler (Türkçesi en az %%80)")
+    t.add_argument("--en-az-oran", type=float, default=None, help="Türkçe bölüm / bütün bölümler alt sınırı")
+    dn = sub.add_parser("denetle", help="kalite denetimi yapılmamış serileri denetler")
+    dn.add_argument("--model", default=os.environ.get("NOVEL_EPUB_MANGA_MODELS", DEFAULT_MODELS))
     a = ap.parse_args(argv)
     store = MangaStore(Path(a.klasor))
     if a.cmd == "populer":
@@ -605,7 +633,20 @@ def main(argv: list[str] | None = None) -> None:
             print(slug, len(store.meta(slug)["chapters"]), f"+{mark_turkish(store, slug)} Türkçe")
     elif a.cmd == "turkce":
         models = [m.strip() for m in a.denetim_model.split(",") if m.strip()]
-        import_turkish(store, a.en_cok, a.en_az_bolum, models)
+        ratio = a.en_az_oran if a.en_az_oran is not None else (0.8 if a.tamamlanan else 0.0)
+        import_turkish(store, a.en_cok, a.en_az_bolum, models, status="completed" if a.tamamlanan else "", min_ratio=ratio)
+    elif a.cmd == "denetle":
+        models = [m.strip() for m in a.model.split(",") if m.strip()]
+        for slug in store.slugs():
+            meta = store.meta(slug) or {}
+            if "tr_qc" in meta or not any(c.get("tr_id") for c in meta.get("chapters") or []):
+                continue
+            try:
+                qc = qc_manga(store, slug, models)
+            except RuntimeError as e:
+                print(f"{slug}: durdu ({e})")
+                break
+            print(f"{meta.get('title', slug)[:50]}: denetim {qc['score'] if qc else '-'}")
     else:
         meta = store.meta(a.slug)
         if not meta:

@@ -183,9 +183,10 @@ def test_manga_home_book_and_reader(client):
 def test_import_popular_turkish_manga_without_translating(tmp_path, monkeypatch):
     store = manga.MangaStore(tmp_path)
     ids = [f"0123abcd-0000-4000-8000-00000000000{i}" for i in range(4)]
-    monkeypatch.setattr(manga, "popular", lambda limit, lang="en", offset=0: [
+    monkeypatch.setattr(manga, "popular", lambda limit, lang="en", offset=0, status="": [
         {"id": i, "title": f"Lorem {k}", "status": "ongoing", "lang": "ja"} for k, i in enumerate(ids)] if offset == 0 else [])
     monkeypatch.setattr(manga, "turkish_count", lambda mid: 1 if mid == ids[1] else 20)
+    monkeypatch.setattr(manga, "follows", lambda mids: {m: 100 - k for k, m in enumerate(mids)})
 
     def fake_add(st, mid):
         slug = "lorem-" + mid[-1]
@@ -203,6 +204,7 @@ def test_import_popular_turkish_manga_without_translating(tmp_path, monkeypatch)
     assert added == ["lorem-0", "lorem-2"]  # az bölümlü atlandı, 2'de durdu
     assert store.translated("lorem-0") == {1, 3} and store.load("lorem-0", 3)["chapter_id"] == "t3"
     assert store.meta("lorem-0")["rank"] == 1 and store.meta("lorem-2")["tr_qc"]["score"] == 2
+    assert store.meta("lorem-0")["follows"] == 100
     assert manga.mark_turkish(store, "lorem-0") == 0  # ikinci kez yazmaz
 
     (tmp_path / "veri").mkdir()
@@ -216,3 +218,38 @@ def test_import_popular_turkish_manga_without_translating(tmp_path, monkeypatch)
     assert "Lorem 0" in home and "Lorem 2" not in home  # denetimden geçmeyen gizli
     html = c.get("/manga/lorem-0/3").get_data(as_text=True)
     assert "uploads.mangadex.org/t3/a.jpg" in html and "uploads.mangadex.org/t3/b.jpg" in html and "hazır bir Türkçe" in html
+
+
+def test_completed_import_needs_most_chapters_in_turkish_and_site_filters_by_status(tmp_path, monkeypatch):
+    store = manga.MangaStore(tmp_path / "kutuphane-manga")
+    ids = ["0123abcd-0000-4000-8000-0000000000a1", "0123abcd-0000-4000-8000-0000000000a2"]
+    asked = []
+
+    def pop(limit, lang="en", offset=0, status=""):
+        asked.append(status)
+        return [{"id": i, "title": i[-2:], "status": "completed", "lang": "ja"} for i in ids] if offset == 0 else []
+
+    monkeypatch.setattr(manga, "popular", pop)
+    monkeypatch.setattr(manga, "follows", lambda mids: {m: 50 for m in mids})
+    monkeypatch.setattr(manga, "turkish_count", lambda mid: 40)
+    monkeypatch.setattr(manga, "chapter_count", lambda mid, lang="": 45 if mid == ids[0] else 200)
+
+    def fake_add(st, mid):
+        slug = "seri-" + mid[-2:]
+        st.save_meta(slug, {"id": mid, "title": "Seri " + mid[-2:], "status": "completed",
+                            "chapters": [{"index": 1, "number": "1", "id": "", "tr_id": "t1", "title": ""}]})
+        return slug
+
+    monkeypatch.setattr(manga, "add", fake_add)
+    added = manga.import_turkish(store, 5, status="completed", min_ratio=0.8, log=lambda *a: None)
+    assert added == ["seri-a1"] and set(asked) == {"completed"}  # 40/200 Türkçe olan alınmadı
+    assert "rank" not in store.meta("seri-a1")
+    store.save_meta("devam", {"id": "x", "title": "Devam Serisi", "status": "ongoing",
+                              "chapters": [{"index": 1, "number": "1", "id": "e1", "title": ""}]})
+    (tmp_path / "kutuphane").mkdir()
+    site.Users(tmp_path / "veri" / "kullanicilar.json").add("okur", "gizli-sifre")
+    c = site.create_app(tmp_path / "kutuphane", tmp_path / "veri", manga_root=store.root).test_client()
+    c.post("/giris", data={"ad": "okur", "sifre": "gizli-sifre"})
+    done = c.get("/manga?durum=tamamlanan").get_data(as_text=True)
+    assert "Seri a1" in done and "Devam Serisi" not in done and "Tamamlananlar (1)" in done
+    assert "Devam Serisi" in c.get("/manga?durum=devam").get_data(as_text=True)

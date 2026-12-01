@@ -725,7 +725,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
             out.append({"slug": slug, "title": m.get("title") or slug, "status": m.get("status") or "",
                         "year": m.get("year"), "genres": m.get("genres") or [], "authors": m.get("authors") or [],
                         "done": len(done), "total": total, "top": max(done) if done else 0,
-                        "pct": int(len(done) * 100 / total) if total else 0, "rank": m.get("rank") or 10 ** 6})
+                        "pct": int(len(done) * 100 / total) if total else 0, "rank": m.get("rank") or 10 ** 6, "follows": m.get("follows") or 0})
         return out
     from .tts import Speech
 
@@ -1236,14 +1236,22 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
         if q:
             mangas = [m for m in mangas if q in m["title"].lower() or any(q in a.lower() for a in m["authors"])]
         mine = progress.get(session["user"])
+        everything = mangas
+        durum = request.args.get("durum", "")
+        if durum == "tamamlanan":
+            mangas = [m for m in mangas if m["status"] == "completed"]
+        elif durum == "devam":
+            mangas = [m for m in mangas if m["status"] != "completed"]
         cont = []
-        for m in mangas:
+        for m in everything:
             p = mine.get("m:" + m["slug"])
             if p:
                 cont.append({**m, "at": p["chapter"], "t": p["t"]})
         cont.sort(key=lambda m: -m["t"])
-        return render_template("manga_home.html", mangas=sorted(mangas, key=lambda m: (m["rank"], -m["done"], m["title"])),
-                               cont=cont[:4], q=q, nav="manga")
+        return render_template("manga_home.html", mangas=sorted(mangas, key=lambda m: (-m["follows"], m["rank"], -m["done"], m["title"])),
+                               cont=cont[:4], q=q, nav="manga", durum=durum,
+                               counts={"hepsi": len(everything),
+                                       "tamamlanan": sum(1 for m in everything if m["status"] == "completed")})
 
     @app.get("/manga/<slug>")
     def manga_book(slug: str):
