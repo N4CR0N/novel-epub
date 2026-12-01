@@ -144,6 +144,9 @@ def _zone_bubbles(img: np.ndarray, zone: np.ndarray, H: int, W: int) -> list[dic
         ratio = total / max(1, inside.sum())
         if parts.shape[0] < 2 or parts[:, 4].max() > 0.6 * total or not 0.01 <= ratio <= 0.5:
             continue  # tek büyük delik: balonun içindeki çizim (yazı değil)
+        tall = parts[:, 3] > 0.3 * h
+        if parts[tall, 4].sum() > 0.4 * total or parts[:, 3].max() > 0.6 * h:
+            continue  # delikler harf boyunda değil: açık zeminli panelde çizim (kişi, eşya)
         if (inside.sum() / max(1, w * h)) < 0.35:
             continue  # ince uzun/dağınık zemin (panel arası boşluk) — balon değil
         hys, hxs = np.nonzero(holes)
