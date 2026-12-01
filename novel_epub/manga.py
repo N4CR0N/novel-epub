@@ -196,10 +196,13 @@ def original_length(mid: str, last_chapter: str = "") -> int:
     vols = vols.values() if isinstance(vols, dict) else vols
     top = 0
     for v in vols:
-        for num in (v.get("chapters") or {}):
+        chs = v.get("chapters") or {}
+        # Çoğu zaman {"12": {...}}, bazen [{"chapter": "12", ...}] biçiminde gelir.
+        nums = chs.keys() if isinstance(chs, dict) else [c.get("chapter") for c in chs if isinstance(c, dict)]
+        for num in nums:
             try:
                 n = float(num)
-            except ValueError:
+            except (TypeError, ValueError):
                 continue
             if n == int(n):
                 top = max(top, int(n))
