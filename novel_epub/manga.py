@@ -395,7 +395,7 @@ def _ask(parts: list[dict], models: list[str], complete=None, log=print, max_tok
     for model in models:
         pid, _ = llm.split(model)
         key = os.environ.get(providers.ENV_KEYS.get(pid, ""), "") or None
-        for attempt in range(4):
+        for attempt in range(6):
             try:
                 r = (complete or llm.completion)(model, [{"role": "user", "content": parts}], api_key=key,
                                                  temperature=0.4, max_tokens=max_tokens,
@@ -411,7 +411,7 @@ def _ask(parts: list[dict], models: list[str], complete=None, log=print, max_tok
                 quota = code == 429 and ("quota" in text.lower() or "exhausted" in text.lower())
                 if quota or code in (400, 401, 403, 404):
                     break  # bu model olmaz: sıradakine geç
-                time.sleep(15 * (attempt + 1))  # yoğunluk (503) / geçici hata / bozuk JSON: biraz bekleyip yeniden
+                time.sleep(min(120, 20 * (attempt + 1)))  # yoğunluk (503) / geçici hata / bozuk JSON: bekleyip yeniden
     raise RuntimeError(f"Hiçbir model yanıt veremedi: {last}")
 
 
