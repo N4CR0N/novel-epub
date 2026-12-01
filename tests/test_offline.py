@@ -1230,3 +1230,44 @@ def test_genre_style_presets_pick_apply_and_save(tmp_path, monkeypatch):
     assert c.post("/api/library/ornek-kitap/style?lang=tr", json={"style": "romantik"}).get_json() == {"ok": True}
     assert BookStore(tmp_path / "kutuphane", dirname="ornek-kitap", lang="tr").load_style() == "romantik"
     assert c.post("/api/library/ornek-kitap/style?lang=tr", json={"style": "uydurma"}).status_code == 400
+
+
+def test_review_runs_once_several_batches_have_piled_up(tmp_path: Path, monkeypatch):
+    from novel_epub import pipeline, translator
+    from novel_epub.store import BookStore
+
+    reviews = []
+
+    class FakeTr:
+        def review(self, pairs, glossary, vocab):
+            reviews.append(len(pairs))
+            return [o for _, o in pairs]
+
+        def fix_glossary(self, glossary, vocab):
+            return {}
+
+        def __init__(self, *a, **k):
+            self.model = "sahte"
+
+        def plan_batch(self, pending, cap):
+            return pending[:2]
+
+        def translate_batch(self, chs, glossary, context, lookahead=None):
+            return [Chapter(c.index, "TR " + c.title, c.url, ["tr"]) for c in chs], {}
+
+    monkeypatch.setattr(translator, "GeminiTranslator", FakeTr)
+    job = pipeline.Job(pipeline.Options(url="u", translate=True, edit=False))
+    store = BookStore(tmp_path, Novel(url="u", title="k", source="t"))
+    out = job._translate([Chapter(i, f"c{i}", "u", ["en"]) for i in range(1, 14)], store)
+    assert len(out) == 13 and reviews == [10, 3]  # 7 paket, 2 denetim (13 bölümün hepsi denetlendi)
+
+
+def test_request_budget_is_learned_per_model():
+    from novel_epub.translator import START_BUDGET
+
+    tr = _fake_translator()
+    tr.model = "commandcode/kucuk"
+    tr.learn([Chapter(1, "c", "u", ["x"])], ok=False)  # kesik yanıt: yalnız bu modelin bütçesi küçülür
+    assert tr.budget < START_BUDGET
+    tr.model = "gemini/iyi"
+    assert tr.budget == START_BUDGET

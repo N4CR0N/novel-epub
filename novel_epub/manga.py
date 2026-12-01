@@ -37,8 +37,8 @@ PAGES_PER_REQUEST = 4  # işaretsiz yol (model yerleri kendisi bulur): yanıt b�
 MARKED_PAGES = 15  # işaretli yol: ücretsiz kota istek başına sayıldığından bir bölüm 1–3 istekte biter
 MARKED_MARKS = 400  # bir istekteki en çok işaret (yazısız işaret yanıtlanmaz; yazılı ~50 token: max_tokens'a sığar)
 DEFAULT_MODELS = "gemini-3.5-flash-lite, gemini-3.1-flash-lite"
-# Kullanıcı kararı (2026-12-01): ana iş romanlar; manga ücretsiz kotanın ~%10'unu (en çok %20) kullanır.
-DAILY_REQUESTS = 100
+# Kullanıcı kararı (2026-12-01): ana iş romanlar; manga ücretsiz kotanın en çok ~%20'sini kullanır.
+DAILY_REQUESTS = 200
 
 
 class BudgetExhausted(RuntimeError):
