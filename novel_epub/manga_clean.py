@@ -121,13 +121,18 @@ def page_bubbles(img: np.ndarray) -> list[dict]:
 
 
 def _zone_bubbles(img: np.ndarray, zone: np.ndarray, H: int, W: int) -> list[dict]:
+    """Bir renk bölgesindeki (açık ya da koyu) kapalı alanlar → yazı kümeleri.
+
+    Bölgenin içindeki "delikler" harf boyundaysa yazı, çok büyükse çizimdir (açık zeminli panelde kişi, eşya). Yazı
+    delikleri satır/paragraf olarak kümelenir; her küme ayrı bir aday olur (aynı zeminde iki ayrı anlatım ayrı dizilir).
+    Türkçenin alanı (shape) bölgenin içi, çizim ve öteki kümeler çıkarılarak hesaplanır."""
     import cv2
 
     n, lab, stats, _ = cv2.connectedComponentsWithStats(zone, connectivity=4)
     out = []
     for c in range(1, n):
         x, y, w, h, a = stats[c]
-        if a < 0.0015 * H * W or a > 0.2 * H * W or w < 12 or h < 12:
+        if a < 0.0015 * H * W or a > 0.35 * H * W or w < 12 or h < 12:
             continue
         sub = lab[y:y + h, x:x + w] == c
         m, hl, hs, _ = cv2.connectedComponentsWithStats((~sub).astype(np.uint8), connectivity=8)
@@ -135,33 +140,59 @@ def _zone_bubbles(img: np.ndarray, zone: np.ndarray, H: int, W: int) -> list[dic
         for k in range(1, m):
             hx, hy, hw, hh, _ha = hs[k]
             keep[k] = not (hx == 0 or hy == 0 or hx + hw >= w or hy + hh >= h)
-        holes = keep[hl]
-        if not holes.any():
+        idx = np.nonzero(keep)[0]
+        if len(idx) < 2:
             continue
-        parts = hs[1:][keep[1:]]
-        total = holes.sum()
-        inside = sub | holes
-        ratio = total / max(1, inside.sum())
-        if parts.shape[0] < 2 or parts[:, 4].max() > 0.6 * total or not 0.01 <= ratio <= 0.5:
-            continue  # tek büyük delik: balonun içindeki çizim (yazı değil)
-        tall = parts[:, 3] > 0.3 * h
-        if parts[tall, 4].sum() > 0.4 * total or parts[:, 3].max() > 0.6 * h:
-            continue  # delikler harf boyunda değil: açık zeminli panelde çizim (kişi, eşya)
-        if (inside.sum() / max(1, w * h)) < 0.35:
-            continue  # ince uzun/dağınık zemin (panel arası boşluk) — balon değil
-        hys, hxs = np.nonzero(holes)
-        tb = (x + hxs.min(), y + hys.min(), x + hxs.max() + 1, y + hys.max() + 1)
-        if (tb[3] - tb[1]) > 0.97 * h and (tb[2] - tb[0]) > 0.97 * w:
+        hh_all = hs[idx, 3]
+        small = hh_all[(hh_all >= 3) & (hh_all <= max(8, 0.3 * h))]
+        if not len(small):
             continue
-        # Türkçenin sığacağı alan için balonun tam iç şekli: dış çevresinin içi dolu hâli, kenara değen yazının açtığı
-        # çentikler kapatılmış (yazı balon çizgisine değince açık bölge parçalanıyordu).
+        glyph = float(np.median(small))  # harf boyu
+        textlike = np.zeros(m, bool)
+        for k in idx:
+            hx, hy, hw, hh, ha = hs[k]
+            textlike[k] = 2 <= hh <= 2.6 * glyph and hw <= 12 * glyph and ha >= 4
+        text_all = textlike[hl]
+        art = keep[hl] & ~text_all
+        if text_all.sum() < 20:
+            continue
+        inside = sub | keep[hl]
+        if (inside.sum() / max(1, w * h)) < 0.3:
+            continue  # ince uzun/dağınık zemin (panel arası boşluk)
+        # yazı kümeleri: harfleri satır ve paragraf olarak birleştir
+        kx, ky = max(3, int(glyph * 1.6)) | 1, max(3, int(glyph * 1.1)) | 1
+        merged = cv2.dilate(text_all.astype(np.uint8), np.ones((ky, kx), np.uint8))
+        q, ql, qs, _ = cv2.connectedComponentsWithStats(merged, connectivity=8)
+        art_d = cv2.dilate(art.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0 if art.any() else np.zeros_like(art)
+        # Türkçenin alanı için bölgenin tam iç şekli (kenara değen yazının çentikleri kapatılmış), çizim hariç
         cnts, _ = cv2.findContours(inside.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         shape = np.zeros_like(inside, np.uint8)
         cv2.drawContours(shape, cnts, -1, 1, thickness=-1)
-        k = max(3, int(0.04 * max(w, h)) | 1)
-        shape = cv2.morphologyEx(shape, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8)) > 0
-        out.append({"bbox": (x, y, x + w, y + h), "text_bbox": tb, "inside": inside, "shape": shape | inside, "text": holes,
-                    "bg": np.median(img[y:y + h, x:x + w][sub].reshape(-1, 3).astype(np.float32), axis=0)})
+        kk = max(3, int(0.04 * max(w, h)) | 1)
+        shape = (cv2.morphologyEx(shape, cv2.MORPH_CLOSE, np.ones((kk, kk), np.uint8)) > 0) | inside
+        shape &= ~art_d
+        bg = np.median(img[y:y + h, x:x + w][sub].reshape(-1, 3).astype(np.float32), axis=0)
+        clusters = []
+        for g in range(1, q):
+            gx, gy, gw, gh, _ga = qs[g]
+            cl = (ql == g) & text_all
+            if cl.sum() < 20 or gh < glyph * 0.8:
+                continue
+            clusters.append((g, cl))
+        if not clusters:
+            continue
+        ratio = text_all.sum() / max(1, inside.sum())
+        if not 0.005 <= ratio <= 0.5:
+            continue
+        for g, cl in clusters:
+            ys, xs = np.nonzero(cl)
+            tb = (x + xs.min(), y + ys.min(), x + xs.max() + 1, y + ys.max() + 1)
+            others = np.zeros_like(cl)
+            for g2, cl2 in clusters:
+                if g2 != g:
+                    others |= ql == g2
+            out.append({"bbox": (x, y, x + w, y + h), "text_bbox": tb, "inside": inside, "text": cl,
+                        "shape": shape & ~others, "bg": bg, "glyph": glyph})
     return out
 
 
@@ -420,7 +451,8 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
             inside, text, bg = found
             iys, ixs = np.nonzero(inside)
             ix0, iy0, ix1, iy1 = ixs.min(), iys.min(), ixs.max() + 1, iys.max() + 1
-            key = (int(ix0), int(iy0), int(ix1), int(iy1))
+            # aynı yazı kümesi (aday) ya da aynı balon: ikinci öğe birinciye eklenir
+            key = ("c", assigned[n_it]) if n_it in assigned else (int(ix0), int(iy0), int(ix1), int(iy1))
             if key in owner:  # aynı balonda ikinci parça: metni ilk öğeye ekle
                 first = out[owner[key]]
                 first.setdefault("tr0", first["tr"])
@@ -472,6 +504,8 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
         lines = max(len(runs), said)
         fs_px = float(np.median(runs)) / 0.72 if runs else (ey1 - ey0) / lines * 0.8
         fs_px = min(fs_px, (ey1 - ey0) / lines * 1.05, (box[3] - box[1]) / lines * 1.1)
+        if n_it in assigned:
+            fs_px = min(fs_px, cands[assigned[n_it]]["glyph"] / 0.72 * 1.15)
         if found is None and not card:
             # kapanmayan balon: yazıyı zemin rengiyle sil, Türkçe modelin kutusu + yazının alanına yazılır
             k = max(2, int(round(fs_px * 0.12)))
