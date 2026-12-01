@@ -37,6 +37,50 @@ PAGES_PER_REQUEST = 4  # işaretsiz yol (model yerleri kendisi bulur): yanıt b�
 MARKED_PAGES = 15  # işaretli yol: ücretsiz kota istek başına sayıldığından bir bölüm 1–3 istekte biter
 MARKED_MARKS = 400  # bir istekteki en çok işaret (yazısız işaret yanıtlanmaz; yazılı ~50 token: max_tokens'a sığar)
 DEFAULT_MODELS = "gemini-3.5-flash-lite, gemini-3.1-flash-lite"
+# Kullanıcı kararı (2026-12-01): ana iş romanlar; manga ücretsiz kotanın ~%10'unu (en çok %20) kullanır.
+DAILY_REQUESTS = 100
+
+
+class BudgetExhausted(RuntimeError):
+    pass
+
+
+class DailyBudget:
+    """Manganın günlük model isteği sınırı. Gemini'nin ücretsiz kotası Pasifik gece yarısında yenilendiğinden gün
+    UTC-8'e göre sayılır. Sunucu yoğunluğu (5xx) kotadan düşmediği için sayılmaz."""
+
+    def __init__(self, path: Path, limit: int):
+        self.path, self.limit = Path(path), limit
+
+    @staticmethod
+    def today() -> str:
+        return time.strftime("%Y-%m-%d", time.gmtime(time.time() - 8 * 3600))
+
+    def used(self) -> int:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return 0
+        return int(data.get(self.today(), 0)) if isinstance(data, dict) else 0
+
+    def check(self) -> None:
+        if self.limit and self.used() >= self.limit:
+            raise BudgetExhausted(f"mangaya ayrılan günlük {self.limit} istek doldu (romanlara bırakıldı)")
+
+    def add(self) -> None:
+        day = self.today()
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            data = data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            data = {}
+        data = {k: v for k, v in data.items() if k >= time.strftime("%Y-%m-%d", time.gmtime(time.time() - 40 * 86400))}
+        data[day] = int(data.get(day, 0)) + 1
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps(data), encoding="utf-8")
+
+
+BUDGET: DailyBudget | None = None
 
 
 def _get(url: str, params: list[tuple[str, str]] | None = None, raw: bool = False, retries: int = 3):
@@ -400,16 +444,22 @@ def _ask(parts: list[dict], models: list[str], complete=None, log=print, max_tok
         pid, _ = llm.split(model)
         key = os.environ.get(providers.ENV_KEYS.get(pid, ""), "") or None
         for attempt in range(6):
+            if BUDGET:
+                BUDGET.check()
             try:
                 r = (complete or llm.completion)(model, [{"role": "user", "content": parts}], api_key=key,
                                                  temperature=0.4, max_tokens=max_tokens,
                                                  response_format={"type": "json_object"},
                                                  reasoning_effort="low" if pid == "gemini" else None)
+                if BUDGET:
+                    BUDGET.add()
                 raw = re.sub(r"^```(?:json)?|```$", "", (r.choices[0].message.content or "").strip()).strip()
                 return _loads(raw), model
             except Exception as e:
                 last = e
                 code = getattr(e, "status_code", 0) or 0
+                if BUDGET and code not in (500, 502, 503, 504) and code:
+                    BUDGET.add()
                 text = str(e)
                 log(f"  {model}: {type(e).__name__}: {text[:120]}")
                 quota = code == 429 and ("quota" in text.lower() or "exhausted" in text.lower())
@@ -862,6 +912,8 @@ def process_chapter(store: MangaStore, slug: str, chapter: dict, models: list[st
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m novel_epub.manga", description="Manga ekleme ve çevirme")
     ap.add_argument("--klasor", default="kutuphane-manga")
+    ap.add_argument("--gunluk-istek", type=int, default=int(os.environ.get("NOVEL_EPUB_MANGA_DAILY", DAILY_REQUESTS)),
+                    help="mangaya ayrılan günlük model isteği (0 = sınırsız; kullanıcı: en çok 200)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("populer", help="MangaDex'te en çok takip edilen ve İngilizce bölümü olanlar")
     e = sub.add_parser("ekle", help="mangayı ekler ya da bölüm listesini yeniler")
@@ -890,6 +942,10 @@ def main(argv: list[str] | None = None) -> None:
     dn.add_argument("--model", default=os.environ.get("NOVEL_EPUB_MANGA_MODELS", DEFAULT_MODELS))
     a = ap.parse_args(argv)
     store = MangaStore(Path(a.klasor))
+    global BUDGET
+    BUDGET = DailyBudget(store.root / "istek-sayaci.json", a.gunluk_istek) if a.gunluk_istek else None
+    if BUDGET:
+        print(f"Günlük manga isteği: {BUDGET.used()} / {BUDGET.limit}")
     if a.cmd == "populer":
         for m in popular():
             print(f"{m['title'][:50]:50} {m['status'] or '':10} {m['lang']:3} https://mangadex.org/title/{m['id']}")
