@@ -253,7 +253,8 @@ def test_completed_import_needs_most_chapters_in_turkish_and_site_filters_by_sta
     assert added == ["seri-a1"] and set(asked) == {"completed"}  # 40/200 Türkçe olan alınmadı
     assert "rank" not in store.meta("seri-a1")
     store.save_meta("devam", {"id": "x", "title": "Devam Serisi", "status": "ongoing",
-                              "chapters": [{"index": 1, "number": "1", "id": "e1", "title": ""}]})
+                              "chapters": [{"index": 1, "number": "1", "id": "e1", "tr_id": "t9", "title": ""}]})
+    manga.mark_turkish(store, "devam")
     (tmp_path / "kutuphane").mkdir()
     site.Users(tmp_path / "veri" / "kullanicilar.json").add("okur", "gizli-sifre")
     c = site.create_app(tmp_path / "kutuphane", tmp_path / "veri", manga_root=store.root).test_client()
@@ -280,3 +281,24 @@ def test_update_keeps_quality_check_and_follower_count(tmp_path, monkeypatch):
 def test_quality_answer_given_as_list_is_read():
     assert manga._obj([{"turkish": True, "score": 4}]) == {"turkish": True, "score": 4}
     assert manga._obj("x") == {} and manga._obj([]) == {} and manga._obj({"a": 1}) == {"a": 1}
+
+
+def test_original_length_and_partial_turkish_shown_honestly(tmp_path, monkeypatch):
+    agg = {"volumes": {"1": {"chapters": {"1": {}, "2": {}, "2.5": {}}}, "none": {"chapters": {"204": {}, "Extra": {}}}}}
+    monkeypatch.setattr(manga, "_get", lambda url, params=None, **k: agg)
+    assert manga.original_length("x", "205") == 205 and manga.original_length("x", "") == 204
+    store = manga.MangaStore(tmp_path / "kutuphane-manga")
+    ch = [{"index": i, "number": str(i), "id": "", "tr_id": f"t{i}", "title": ""} for i in (1, 2)]
+    store.save_meta("lorem", {"id": "x", "title": "Lorem Klasik", "status": "completed", "chapters": ch, "original": 205})
+    store.save_meta("gizli", {"id": "y", "title": "Lorem Gizli", "status": "ongoing", "chapters": ch, "tr_qc": {"score": 0}, "show": True})
+    store.save_meta("bos", {"id": "z", "title": "Lorem Bos", "status": "ongoing",
+                            "chapters": [{"index": 1, "number": "1", "id": "e1", "title": ""}]})
+    for slug in ("lorem", "gizli"):
+        manga.mark_turkish(store, slug)
+    (tmp_path / "kutuphane").mkdir()
+    site.Users(tmp_path / "veri" / "kullanicilar.json").add("okur", "gizli-sifre")
+    c = site.create_app(tmp_path / "kutuphane", tmp_path / "veri", manga_root=store.root).test_client()
+    c.post("/giris", data={"ad": "okur", "sifre": "gizli-sifre"})
+    home = c.get("/manga").get_data(as_text=True)
+    assert "2 / 205 bölüm Türkçe" in home and "Lorem Gizli" in home and "Lorem Bos" not in home
+    assert "Serinin aslı yaklaşık 205 bölüm" in c.get("/manga/lorem").get_data(as_text=True)
