@@ -47,7 +47,7 @@
       if (search(b, s, readable, hi)) return;
     }
     // Balon gerçekten küçük: okunaklılığın altına inmeden yazı kutusundan biraz taşabilir (harf kesilmesin).
-    b.classList.toggle("tight", !search(b, s, 6, readable));
+    b.classList.toggle("tight", !search(b, s, Math.max(4.5, Math.min(readable, orig * 0.7 || readable)), readable));
   }
   function fitAll(root) { (root || art).querySelectorAll(".tx").forEach(fit); }
   art.querySelectorAll(".page-img").forEach(function (img) {

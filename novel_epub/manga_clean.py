@@ -366,7 +366,8 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
     cands = page_bubbles(img)
     boxes = []
     for it in items:
-        if it.get("kind") in LEAVE_KINDS or not str(it.get("tr") or "").strip():
+        if it.get("kind") == "kredi" or (it.get("kind") == "efekt" and not it.get("mark_box")) or \
+                not str(it.get("tr") or "").strip():
             boxes.append(None)
             continue
         y0, x0, y1, x1 = it["box"]
@@ -392,7 +393,8 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
         y0, x0, y1, x1 = it["box"]
         bx0, by0 = int(x0 * W / 1000), int(y0 * H / 1000)
         box = (bx0, by0, min(W, max(bx0 + 3, int(x1 * W / 1000))), min(H, max(by0 + 3, int(y1 * H / 1000))))
-        if it.get("kind") in LEAVE_KINDS or not str(it.get("tr") or "").strip():
+        leave = it.get("kind") == "kredi" or (it.get("kind") == "efekt" and not it.get("mark_box"))
+        if leave or not str(it.get("tr") or "").strip():
             o.update(skip=True, pi=-1)
             cleaned.append(None)
             out.append(o)
@@ -442,6 +444,16 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
                 out.append(o)
                 continue
             text, bg, plain = free
+            if it.get("extra"):
+                # İşaretlenmemiş yazı (modelin kendi kutusu): yalnız yazı açıkça bulunduysa ve kutuyla uyuşuyorsa dizilir
+                tys, txs = np.nonzero(text)
+                tb = (txs.min(), tys.min(), txs.max() + 1, tys.max() + 1)
+                n_parts = cv2.connectedComponents(text.astype(np.uint8))[0] - 1
+                if n_parts < 3 or _iou(tb, box) < 0.3:
+                    o.update(skip=True, pi=-1)
+                    cleaned.append(None)
+                    out.append(o)
+                    continue
             limit, rect = None, True
             card = not plain  # düz zeminde (kapanmayan balon) zemin rengiyle silinir, çizim üstünde kart
             color = _contrast(bg) if plain else ""
