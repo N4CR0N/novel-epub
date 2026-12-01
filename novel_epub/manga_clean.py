@@ -120,8 +120,8 @@ def _bubble(img: np.ndarray, box: tuple[int, int, int, int]):
                     (fy1 >= fm.shape[0] and wy1 < H):
                 continue  # açık alan (sayfa zemini): balon değil
             area = fm.sum()
-            if area > 0.25 * H * W or area < 0.3 * bw * bh:
-                continue
+            if area > 0.25 * H * W or area < 0.3 * bw * bh or area > 14 * bw * bh:
+                continue  # sayfa zemini / modelin kutusuna göre çok büyük bölge (gökyüzü, duvar): balon değil
             sub = fm[fy0:fy1, fx0:fx1]
             n, lab, stats, _ = cv2.connectedComponentsWithStats((~sub).astype(np.uint8), connectivity=8)
             sh, sw = sub.shape
@@ -131,6 +131,11 @@ def _bubble(img: np.ndarray, box: tuple[int, int, int, int]):
                 keep[c] = not (x == 0 or y == 0 or x + w >= sw or y + h >= sh)  # kenara değen: balon çizgisi
             holes = keep[lab]
             if not holes.any():
+                continue
+            # Balon mu, çizimin bir parçası mı: içi düz renkli, deliklerin (yazının) payı makul olmalı.
+            inner_px = img[wy0 + fy0:wy0 + fy1, wx0 + fx0:wx0 + fx1][sub]
+            ratio = holes.sum() / max(1, (sub | holes).sum())
+            if not 0.008 <= ratio <= 0.5 or float(np.std(inner_px.reshape(-1, 3), axis=0).mean()) > 22:
                 continue
             hys, hxs = np.nonzero(holes)
             tx0, ty0 = hxs.min() + fx0 + wx0, hys.min() + fy0 + wy0
@@ -153,40 +158,45 @@ def _bubble(img: np.ndarray, box: tuple[int, int, int, int]):
 
 
 def _free_text(img: np.ndarray, box: tuple[int, int, int, int], colors: list):
-    """Balonsuz yazı: kutu çevresinde yazı/kontur rengine yakın parçalar (tam sayfa maskesi) ya da None."""
+    """Balon bulunamayan yazı: (yazı maskesi, zemin rengi, açık_zemin_mi) ya da None.
+
+    Modelin kutusu biraz genişletilip bakılır. Kutunun çoğu düz renkliyse (açık balonun ya da kutunun içi) yazı, o
+    zeminden belirgin ayrılan ve kutunun kenarına değmeyen parçalardır. Değilse (çizim üstü) modelin verdiği yazı/kontur
+    rengine yakın, kutunun kenarına değmeyen parçalar alınır. Maske kutunun çoğunu kaplıyorsa çizim sayılır (None)."""
     import cv2
 
     H, W = img.shape[:2]
     bx0, by0, bx1, by1 = box
     bw, bh = bx1 - bx0, by1 - by0
-    pad = int(max(6, 0.3 * max(bw, bh)))
+    pad = int(max(4, 0.12 * max(bw, bh)))
     rx0, ry0, rx1, ry1 = max(0, bx0 - pad), max(0, by0 - pad), min(W, bx1 + pad), min(H, by1 + pad)
     reg = img[ry0:ry1, rx0:rx1]
-    ink = np.zeros(reg.shape[:2], bool)
-    for c in colors:
-        if c is not None:
-            ink |= _dist(reg, c) < 60
-    if not ink.any() or ink.mean() > 0.6:
-        # renk verilmemiş ya da her yer o renkte: zeminden belirgin ayrılan (koyu/açık) pikseller
-        inner = img[by0:by1, bx0:bx1].reshape(-1, 3).astype(np.float32)
-        if not len(inner):
-            return None
-        bg = _mode_color(inner)
-        ink = _dist(reg, bg) > 110
+    if not reg.size:
+        return None
+    bg = _mode_color(reg.reshape(-1, 3).astype(np.float32))
+    plain = (_dist(reg, bg) < 30).mean() >= 0.5
+    if plain:
+        ink = _dist(reg, bg) > 100
+    else:
+        ink = np.zeros(reg.shape[:2], bool)
+        for c in colors:
+            if c is not None:
+                ink |= _dist(reg, c) < 55
     if not ink.any():
         return None
-    n, lab, stats, cent = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
+    rh, rw = ink.shape
     keep = np.zeros(n, bool)
-    gx0, gy0, gx1, gy1 = bx0 - rx0 - bw * 0.15, by0 - ry0 - bh * 0.15, bx1 - rx0 + bw * 0.15, by1 - ry0 + bh * 0.15
     for c in range(1, n):
-        cx, cy = cent[c]
-        keep[c] = gx0 <= cx <= gx1 and gy0 <= cy <= gy1 and stats[c][4] < 0.4 * reg.shape[0] * reg.shape[1]
+        x, y, w, h, a = stats[c]
+        touches = x == 0 or y == 0 or x + w >= rw or y + h >= rh
+        keep[c] = not touches and h < 0.9 * rh and a > 3
     mask = keep[lab]
-    if not mask.any():
+    if not mask.any() or mask.mean() > 0.45 or (keep.sum() < 2 and mask.sum() < 40):
         return None
     full = np.zeros((H, W), bool)
     full[ry0:ry1, rx0:rx1] = mask
-    return full
+    return full, bg, plain
 
 
 def _contrast(bg) -> str:
@@ -247,14 +257,18 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
             uniform = len(rest) > 0 and float(np.std(rest.reshape(-1, 3), axis=0).mean()) < 14
             card = False
         else:
-            text = _free_text(img, box, [tcol, scol])
-            if text is None:  # yazı bulunamadı: kutu güvenilmez, yanlış yere yazmaktansa dokunma
+            free = _free_text(img, box, [tcol, scol])
+            if free is None:  # yazı bulunamadı: kutu güvenilmez, yanlış yere yazmaktansa dokunma
                 o.update(skip=True, pi=-1)
                 cleaned.append(None)
                 out.append(o)
                 continue
-            limit, rect, card = None, True, True
-            color, stroke = "", ""
+            text, bg, plain = free
+            limit, rect = None, True
+            card = not plain  # düz zeminde (kapanmayan balon) zemin rengiyle silinir, çizim üstünde kart
+            color = _contrast(bg) if plain else ""
+            stroke = ""
+            uniform = plain
         ys, xs = np.nonzero(text)
         ex0, ey0, ex1, ey1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
         runs = _runs(text[ey0:ey1, ex0:ex1])
@@ -264,8 +278,16 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
             said = 1
         lines = max(len(runs), said)
         fs_px = float(np.median(runs)) / 0.72 if runs else (ey1 - ey0) / lines * 0.8
-        fs_px = min(fs_px, (ey1 - ey0) / lines * 1.05)
-        if card:
+        fs_px = min(fs_px, (ey1 - ey0) / lines * 1.05, (box[3] - box[1]) / lines * 1.1)
+        if found is None and not card:
+            # kapanmayan balon: yazıyı zemin rengiyle sil, Türkçe modelin kutusu + yazının alanına yazılır
+            k = max(2, int(round(fs_px * 0.12)))
+            dil = cv2.dilate(text.astype(np.uint8), np.ones((2 * k + 1, 2 * k + 1), np.uint8)) > 0
+            clean[dil] = bg.astype(np.uint8)
+            area = (min(ex0, box[0]), min(ey0, box[1]), max(ex1, box[2]), max(ey1, box[3]))
+            gx, gy = (area[2] - area[0]) * 0.12, (area[3] - area[1]) * 0.12
+            mx = (max(0, area[0] - gx), max(0, area[1] - gy), min(W, area[2] + gx), min(H, area[3] + gy))
+        elif card:
             # Çizim üstündeki yazı: yazının kapladığı yere düz renkli bir kart (çevresinin baskın rengi) konur;
             # desenli zeminde onarım (inpaint) leke bırakıyordu.
             pad = max(3, int(fs_px * 0.35))
