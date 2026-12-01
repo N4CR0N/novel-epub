@@ -375,3 +375,24 @@ def test_marked_pages_put_turkish_exactly_on_detected_bubbles(tmp_path):
         t, l, h, w = items[tr]["area"]
         assert abs((l + w / 2) * 6 - cx) < 25 and abs((t + h / 2) * 8 - cy) < 25  # balonun ortasında
         assert items[tr]["mark_box"] and items[tr].get("patch_file")
+
+
+def test_bubble_detection_separates_text_from_artwork_and_finds_dark_boxes():
+    cv2 = pytest.importorskip("cv2")
+    import numpy as np
+    from novel_epub import manga_clean
+
+    img = np.full((800, 600, 3), 255, np.uint8)
+    cv2.rectangle(img, (20, 20), (580, 420), (0, 0, 0), 3)  # açık zeminli panel
+    cv2.ellipse(img, (420, 250), (90, 140), 0, 0, 360, (40, 40, 40), -1)  # çizim (kişi)
+    cv2.putText(img, "LOREM IPSUM", (50, 90), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 2)
+    cv2.putText(img, "DOLOR SIT", (50, 125), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 2)
+    cv2.putText(img, "AMET", (60, 360), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 2)
+    cv2.rectangle(img, (60, 500), (360, 600), (10, 10, 10), -1)  # siyah anlatım kutusu
+    cv2.putText(img, "NARRATION", (90, 560), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
+    cands = manga_clean.page_bubbles(img)
+    boxes = sorted(c["text_bbox"] for c in cands)
+    assert len(cands) == 3  # iki ayrı anlatım kümesi + siyah kutu; çizim aday değil
+    assert all(b[2] < 330 for b in boxes)  # hiçbiri kişinin üstüne taşmıyor
+    top = [c for c in cands if c["text_bbox"][1] < 150][0]
+    assert not top["shape"][230:270, 380 - top["bbox"][0]:460 - top["bbox"][0]].any()  # Türkçenin alanı çizime girmez
