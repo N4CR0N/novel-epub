@@ -354,7 +354,17 @@ def _clean_box(box) -> list[int] | None:
 
 
 def _mime(blob: bytes) -> str:
-    return "image/png" if blob[:4] == b"\\x89PNG" else "image/webp" if blob[:4] == b"RIFF" else "image/jpeg"
+    return "image/png" if blob[:4] == b"\x89PNG" else "image/webp" if blob[:4] == b"RIFF" else "image/jpeg"
+
+
+def _loads(raw: str):
+    """Modelin JSON'u; sık bozukluklar onarılır: geçersiz ters bölü kaçışı (\\ö, \\ş…) ve sondaki fazla virgül."""
+    try:
+        return json.loads(raw)
+    except ValueError:
+        fixed = re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", raw)
+        fixed = re.sub(r",\s*([}\]])", r"\1", fixed)
+        return json.loads(fixed)
 
 
 def _ask(parts: list[dict], models: list[str], complete=None, log=print, max_tokens: int = 12000) -> tuple[dict, str]:
@@ -372,7 +382,7 @@ def _ask(parts: list[dict], models: list[str], complete=None, log=print, max_tok
                                                  response_format={"type": "json_object"},
                                                  reasoning_effort="low" if pid == "gemini" else None)
                 raw = re.sub(r"^```(?:json)?|```$", "", (r.choices[0].message.content or "").strip()).strip()
-                return json.loads(raw), model
+                return _loads(raw), model
             except Exception as e:
                 last = e
                 code = getattr(e, "status_code", 0) or 0

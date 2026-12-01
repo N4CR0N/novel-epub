@@ -302,3 +302,8 @@ def test_original_length_and_partial_turkish_shown_honestly(tmp_path, monkeypatc
     home = c.get("/manga").get_data(as_text=True)
     assert "2 / 205 bölüm Türkçe" in home and "Lorem Gizli" in home and "Lorem Bos" not in home
     assert "Serinin aslı yaklaşık 205 bölüm" in c.get("/manga/lorem").get_data(as_text=True)
+
+
+def test_model_json_with_bad_escapes_and_png_detection():
+    assert manga._loads('{"tr": "Ha\\ş!", "a": [1, 2,],}') == {"tr": "Ha\\ş!", "a": [1, 2]}
+    assert manga._mime(b"\x89PNG\r\n\x1a\n") == "image/png" and manga._mime(b"\xff\xd8\xff") == "image/jpeg"
