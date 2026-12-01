@@ -123,7 +123,14 @@ def page_bubbles(img: np.ndarray) -> list[dict]:
         tb = (x + hxs.min(), y + hys.min(), x + hxs.max() + 1, y + hys.max() + 1)
         if (tb[3] - tb[1]) > 0.97 * h and (tb[2] - tb[0]) > 0.97 * w:
             continue
-        out.append({"bbox": (x, y, x + w, y + h), "text_bbox": tb, "inside": inside, "text": holes,
+        # Türkçenin sığacağı alan için balonun tam iç şekli: dış çevresinin içi dolu hâli, kenara değen yazının açtığı
+        # çentikler kapatılmış (yazı balon çizgisine değince açık bölge parçalanıyordu).
+        cnts, _ = cv2.findContours(inside.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        shape = np.zeros_like(inside, np.uint8)
+        cv2.drawContours(shape, cnts, -1, 1, thickness=-1)
+        k = max(3, int(0.04 * max(w, h)) | 1)
+        shape = cv2.morphologyEx(shape, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8)) > 0
+        out.append({"bbox": (x, y, x + w, y + h), "text_bbox": tb, "inside": inside, "shape": shape | inside, "text": holes,
                     "bg": np.median(img[y:y + h, x:x + w][sub].reshape(-1, 3).astype(np.float32), axis=0)})
     return out
 
@@ -362,8 +369,11 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
             text_f = np.zeros((H, W), bool)
             text_f[cy0_:cy1_, cx0_:cx1_] = c["text"]
             found = (inside_f, text_f, c["bg"])
+            shape_f = np.zeros((H, W), bool)
+            shape_f[cy0_:cy1_, cx0_:cx1_] = c["shape"]
         else:
             found = _bubble(img, box)
+            shape_f = found[0] if found else None
         if found:
             inside, text, bg = found
             iys, ixs = np.nonzero(inside)
@@ -455,7 +465,7 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
                 clean[sub] = cv2.inpaint(clean[sub], dil[sub].astype(np.uint8) * 255, 3, cv2.INPAINT_TELEA)
             # Türkçenin alanı: yazının alanından başlayıp balonun içinde kalarak büyüyen en geniş dikdörtgen (kenarlardan
             # biraz pay); sığmazsa okuyucu en çok bu dikdörtgenin tamamını kullanır.
-            g = inscribed_rect(inside, (ex0, ey0, ex1, ey1))
+            g = inscribed_rect(shape_f if shape_f is not None else inside, (ex0, ey0, ex1, ey1))
             mw, mh = (g[2] - g[0]) * 0.05, (g[3] - g[1]) * 0.05
             mx = (g[0] + mw / 2, g[1] + mh / 2, g[2] - mw / 2, g[3] - mh / 2)
             area = (g[0] + mw, g[1] + mh, g[2] - mw, g[3] - mh)
