@@ -263,6 +263,8 @@ input:hover { border-color: color-mix(in srgb, var(--link) 45%, var(--line)); }
 .seal-full { background: var(--seal); box-shadow: none; }
 .done-badge { position: absolute; right: .45rem; top: .45rem; padding: .22rem .5rem; border-radius: 6px;
   font: 800 .68rem/1 var(--ui); letter-spacing: .01em; color: #10241f; background: #8fcdb6; box-shadow: 0 2px 6px rgba(0, 0, 0, .3); }
+.state-fan { color: var(--muted); font-style: italic; }
+.ext-rates { margin: .1rem 0 .7rem; padding: 0; list-style: none; display: grid; gap: .15rem; }
 .fresh { position: absolute; right: .45rem; bottom: .45rem; padding: .2rem .45rem; border-radius: 999px;
   font: 800 .72rem/1 var(--ui); color: var(--seal-ink); background: var(--seal); }
 
