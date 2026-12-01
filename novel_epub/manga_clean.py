@@ -409,9 +409,17 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
             k = max(2, int(round(fs_px * 0.12)))
             dil = cv2.dilate(text.astype(np.uint8), np.ones((2 * k + 1, 2 * k + 1), np.uint8)) > 0
             clean[dil] = bg.astype(np.uint8)
-            area = (min(ex0, box[0]), min(ey0, box[1]), max(ex1, box[2]), max(ey1, box[3]))
-            gx, gy = (area[2] - area[0]) * 0.12, (area[3] - area[1]) * 0.12
-            mx = (max(0, area[0] - gx), max(0, area[1] - gy), min(W, area[2] + gx), min(H, area[3] + gy))
+            # Türkçenin alanı: yazının çevresindeki düz zeminde kalan en geniş dikdörtgen
+            bw_, bh_ = box[2] - box[0], box[3] - box[1]
+            wx0, wy0 = max(0, box[0] - bw_), max(0, box[1] - bh_)
+            wx1, wy1 = min(W, box[2] + bw_), min(H, box[3] + bh_)
+            plain_m = np.zeros((H, W), bool)
+            plain_m[wy0:wy1, wx0:wx1] = _dist(img[wy0:wy1, wx0:wx1], bg) < 30
+            plain_m |= dil
+            g = inscribed_rect(plain_m, (ex0, ey0, ex1, ey1))
+            mw, mh = (g[2] - g[0]) * 0.06, (g[3] - g[1]) * 0.06
+            mx = (g[0] + mw / 2, g[1] + mh / 2, g[2] - mw / 2, g[3] - mh / 2)
+            area = (g[0] + mw, g[1] + mh, g[2] - mw, g[3] - mh)
         elif card:
             # Çizim üstündeki yazı: yazının kapladığı yere düz renkli bir kart (çevresinin baskın rengi) konur;
             # desenli zeminde onarım (inpaint) leke bırakıyordu.
