@@ -154,7 +154,26 @@ def at_home(chapter_id: str) -> dict:
     d = _get(f"{API}/at-home/server/{chapter_id}")
     base, ch = d["baseUrl"], d["chapter"]
     return {"files": ch["data"], "full": [f"{base}/data/{ch['hash']}/{f}" for f in ch["data"]],
-            "saver": [f"{base}/data-saver/{ch['hash']}/{f}" for f in ch["dataSaver"]]}
+            "saver": [f"{base}/data-saver/{ch['hash']}/{f}" for f in ch["dataSaver"]],
+            "origin": [f"{ORIGIN}/data/{ch['hash']}/{f}" for f in ch["data"]]}
+
+
+ORIGIN = "https://uploads.mangadex.org"  # MangaDex'in kendi sunucusu (gönüllü @Home düğümü açılmazsa)
+
+
+def page_image(urls: list[str]) -> tuple[bytes, str]:
+    """Okurun ağı MangaDex sunucularına ulaşamıyorsa görseli sunucu üzerinden aktarmak için: ilk açılan adres."""
+    last: Exception | None = None
+    for u in urls:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": UA}), timeout=30) as r:
+                kind = r.headers.get_content_type()
+                body = r.read(20 * 1024 * 1024)
+            if kind.startswith("image/") and body:
+                return body, kind
+        except Exception as e:  # noqa: BLE001 — sıradaki adres
+            last = e
+    raise last or RuntimeError("görsel yok")
 
 
 def popular(limit: int = 40, lang: str = "en", offset: int = 0, status: str = "") -> list[dict]:

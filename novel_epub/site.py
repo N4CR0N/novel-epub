@@ -673,7 +673,7 @@ def _client_ip() -> str:
 
 def create_app(library: Path, data: Path, queue_file: Path | None = None, secure: bool = False,
                fetch_cover=None, fetch_page=None, notify_every: float = 0, push_post=None,
-               manga_root: Path | None = None, manga_pages=None, speech=None) -> Flask:
+               manga_root: Path | None = None, manga_pages=None, speech=None, manga_image_get=None) -> Flask:
     base = Path(__file__).parent
     app = Flask(__name__, template_folder=str(base / "templates" / "site"), static_folder=str(base / "static" / "site"),
                 static_url_path="/static")
@@ -695,7 +695,7 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
     except (OSError, ValueError):
         social.migrate_shelf({})
     comment_images = data / "yorum-resim"
-    from .manga import MangaStore
+    from .manga import MangaStore, page_image as _page_image
 
     mstore = MangaStore(Path(manga_root) if manga_root else Path(library).resolve().parent / "kutuphane-manga")
     page_cache: dict[str, tuple[float, dict]] = {}
@@ -1343,8 +1343,34 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
             return jsonify(error="MangaDex'e ulaşılamadı"), 502
         files = links.get("files") or []
         saver = links.get("saver") or []
-        return jsonify({f: {"full": full, "saver": saver[i] if i < len(saver) else ""}
+        origin = links.get("origin") or []
+        return jsonify({f: {"full": full, "saver": saver[i] if i < len(saver) else "",
+                            "origin": origin[i] if i < len(origin) else "",
+                            "proxy": url_for("manga_image", slug=slug, index=index, name=f)}
                         for i, (f, full) in enumerate(zip(files, links.get("full") or []))})
+
+    @app.get("/manga-gorsel/<slug>/<int:index>/<name>")
+    def manga_image(slug: str, index: int, name: str):
+        """Son çare: okurun ağı MangaDex sunucularını açamıyorsa sayfa görselini buradan aktar (diske yazılmaz)."""
+        data = mstore.load(slug, index) if mstore.meta(slug) else None
+        if not data or not re.fullmatch(r"[\w.-]{1,200}", name):
+            abort(404)
+        try:
+            links = manga_pages_for(data["chapter_id"])
+        except Exception:
+            abort(502)
+        files = links.get("files") or []
+        if name not in files:  # yalnız bu bölümün kendi sayfaları (keyfi adres açılmaz)
+            abort(404)
+        i = files.index(name)
+        urls = [x[i] for x in (links.get("origin") or [], links.get("full") or []) if i < len(x)]
+        try:
+            body, kind = (manga_image_get or _page_image)(urls)
+        except Exception:
+            abort(502)
+        resp = app.response_class(body, mimetype=kind)
+        resp.headers["Cache-Control"] = "private, max-age=604800"
+        return resp
 
     @app.get("/manga-yama/<slug>/<int:index>/<name>")
     def manga_patch(slug: str, index: int, name: str):

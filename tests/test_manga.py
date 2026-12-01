@@ -137,7 +137,8 @@ def client(tmp_path):
                                                                          "text": "Lorem", "tr": "Eski", "kind": "balon"}]}]})
     site.Users(tmp_path / "veri" / "kullanicilar.json").add("okur", "gizli-sifre")
     pages = lambda cid: {"files": ["k.jpg", "a.jpg"], "full": [f"https://uploads.mangadex.org/data/{cid}/{f}" for f in ("k.jpg", "a.jpg")]}
-    app = site.create_app(lib, tmp_path / "veri", manga_pages=pages)
+    got = lambda urls: (b"\xff\xd8lorem", "image/jpeg") if urls and urls[0].endswith("/a.jpg") else (_ for _ in ()).throw(OSError())
+    app = site.create_app(lib, tmp_path / "veri", manga_pages=pages, manga_image_get=got)
     app.config["TESTING"] = True
     c = app.test_client()
     c.post("/giris", data={"ad": "okur", "sifre": "gizli-sifre"})
@@ -170,6 +171,13 @@ def test_manga_home_book_and_reader(client):
     fresh = client.get("/api/manga-sayfalar/lorem-manga/1").get_json()
     assert fresh["a.jpg"]["full"].endswith("/ch-1/a.jpg")
     assert client.get("/api/manga-sayfalar/lorem-manga/9").status_code == 404
+    # okurun ağı MangaDex'i açamazsa görsel sunucu üzerinden (yalnız bölümün kendi sayfaları)
+    assert 'data-proxy="/manga-gorsel/lorem-manga/1/"' in html
+    assert fresh["a.jpg"]["proxy"] == "/manga-gorsel/lorem-manga/1/a.jpg"
+    img = client.get("/manga-gorsel/lorem-manga/1/a.jpg")
+    assert img.status_code == 200 and img.mimetype == "image/jpeg" and "private" in img.headers["Cache-Control"]
+    assert client.get("/manga-gorsel/lorem-manga/1/b.jpg").status_code == 404
+    assert client.get("/manga-gorsel/lorem-manga/1/k.jpg").status_code == 502
     rows = client.get("/api/manga-bolumler/lorem-manga").get_json()
     assert rows[0] == [1, "Bölüm 1", 1] and rows[2] == [3, "Bölüm 3", 0]
     assert client.get("/manga/lorem-manga/3").status_code == 404  # çevrilmemiş

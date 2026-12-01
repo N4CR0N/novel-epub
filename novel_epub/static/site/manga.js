@@ -28,26 +28,37 @@
     if (img.complete && img.naturalWidth) fitAll(img.parentElement);
     else img.addEventListener("load", function () { fitAll(img.parentElement); });
   });
-  // Görsel açılmazsa (MangaDex adresinin süresi doldu ya da o sunucu düştü): taze adresle bir kez, olmazsa küçük
-  // (data-saver) sürümüyle bir kez daha dene.
-  var fresh = null;
-  function links() {
-    if (!fresh) fresh = fetch(art.dataset.pages, { credentials: "same-origin" })
-      .then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; });
-    return fresh;
+  // Görsel açılmazsa: önce MangaDex'in kendi sunucusu (uploads.mangadex.org; gönüllü @Home düğümü düşmüş ya da
+  // okurun ağından açılmıyor olabilir), o da olmazsa görsel bizim sunucu üzerinden aktarılır. Hangi yolun çalıştığı
+  // bir gün hatırlanır: sonraki bölümlerde sayfalar baştan o yoldan yüklenir (her görsel tek tek düşmesin).
+  var MODE_KEY = "kitaplik-manga-yol";
+  function mode() {
+    try { var m = JSON.parse(localStorage.getItem(MODE_KEY) || "null"); return m && Date.now() - m.t < 864e5 ? m.y : ""; }
+    catch (e) { return ""; }
   }
-  art.querySelectorAll(".page-img").forEach(function (img) {
+  function remember(y) { try { localStorage.setItem(MODE_KEY, JSON.stringify({ y: y, t: Date.now() })); } catch (e) {} }
+  function originOf(src) { return src.replace(/^https:\/\/[^/]+\/data(-saver)?\//, "https://uploads.mangadex.org/data/"); }
+  function proxyOf(img) { return art.dataset.proxy + encodeURIComponent(img.dataset.file); }
+  var imgs = art.querySelectorAll(".page-img");
+  var start = mode();
+  if (start) imgs.forEach(function (img) {
+    img.dataset.tries = start === "proxy" ? "2" : "1";
+    img.src = start === "proxy" ? proxyOf(img) : originOf(img.src);
+  });
+  imgs.forEach(function (img) {
+    img.addEventListener("load", function () {
+      var t = img.dataset.tries;
+      if (t === "1" && mode() !== "proxy") remember("origin");
+      else if (t === "2") remember("proxy");
+    });
     img.addEventListener("error", function () {
       var tries = Number(img.dataset.tries || "0");
-      if (tries >= 2) { img.classList.add("broken"); return; }
+      if (tries >= 2) {
+        if (img.dataset.last !== "1") { img.dataset.last = "1"; img.src = proxyOf(img) + "?r=" + Date.now(); return; }
+        img.classList.add("broken"); return;
+      }
       img.dataset.tries = String(tries + 1);
-      if (tries === 1) fresh = null;  // ikinci denemede adresleri yeniden iste
-      links().then(function (map) {
-        var m = map[img.dataset.file];
-        if (!m) { img.classList.add("broken"); return; }
-        var next = tries === 0 ? m.full : (m.saver || m.full);
-        img.src = next + (next === img.src ? (next.indexOf("?") < 0 ? "?" : "&") + "r=" + Date.now() : "");
-      });
+      img.src = tries === 0 ? originOf(img.src) : proxyOf(img);
     });
   });
   var rt = null;
