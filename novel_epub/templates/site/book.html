@@ -14,8 +14,9 @@
       {% set info = b.info or {} %}
       {% if info.alt %}<p class="alt-names">{{ info.alt|join(' · ') }}</p>{% endif %}
       {% if authors_of(b) %}<p class="muted author-line">{% for a in authors_of(b) %}<a href="{{ url_for('author', name=a) }}">{{ a }}</a>{{ ', ' if not loop.last }}{% endfor %}{% if b.origin %}, {{ ORIGINS[b.origin] }} romanı{% endif %}</p>{% endif %}
-      <p class="book-state state-{{ b.status }}">
-        {%- if b.status == 'suruyor' %}Şu an çevriliyor, son bölüm {{ ago(b.last) }} eklendi
+      <p class="book-state state-{{ 'fan' if b.fan else b.status }}">
+        {%- if b.fan %}Hazır Türkçe hayran çevirisi (başka bir çeviri grubunun; bizim denetimimizden geçmedi)
+        {%- elif b.status == 'suruyor' %}Şu an çevriliyor, son bölüm {{ ago(b.last) }} eklendi
         {%- elif b.status == 'tamam' %}Çevirisi tamamlandı
         {%- elif b.status == 'yarim' %}Kuyrukta sırası gelince çevirisi sürecek
         {%- else %}Çeviri sırası bekliyor{% endif -%}
@@ -28,6 +29,14 @@
         <li><a href="#yorumlar"><strong>{{ comment_total }}</strong> <span class="small">yorum</span></a></li>
       </ul>
       <p class="small muted score-detail">{{ b.score_n|num }} oy{% if b.votes %} (buradaki okurların ortalaması <span data-avg>{{ b.rating }}</span>){% else %}<span data-avg hidden></span>{% endif %}<span data-votes hidden>{{ b.votes }}</span></p>
+      {% set ext = b.ext or {} %}
+      {% if ext.en or ext.zh or ext.ja %}
+      <ul class="ext-rates small muted" aria-label="Dış kaynaklardaki ilgi">
+        {% if ext.en %}<li>İngilizce okurlar: {% if ext.en.score %}★ {{ ext.en.score }} ({{ ext.en.count|num }} oy){% endif %}{% if ext.en.views %}{{ ', ' if ext.en.score }}{{ ext.en.views|big }} okunma{% endif %}</li>{% endif %}
+        {% if ext.zh and ext.zh.clicks %}<li>Çin'deki özgün yayında {{ ext.zh.clicks|big }} okunma{% if ext.zh.recommend_week %}, haftada {{ ext.zh.recommend_week|num }} öneri{% endif %}</li>{% endif %}
+        {% if ext.ja %}<li>Japon okurlar: {% if ext.ja.score %}★ {{ ext.ja.score }} ({{ ext.ja.count|num }} oy), {% endif %}{{ ext.ja.fav|num }} kişinin listesinde</li>{% endif %}
+      </ul>
+      {% endif %}
       <div class="bar"><span style="width: {{ b.pct }}%"></span></div>
       <p class="small muted">{{ b.done|num }} / {{ b.total|num }} bölüm Türkçe
         {%- if mine %}, sen {{ mine.chapter }}. bölümdesin{% endif %}</p>

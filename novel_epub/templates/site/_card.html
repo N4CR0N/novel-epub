@@ -9,7 +9,8 @@
     </span>
     <span class="book-title">{{ b.title }}</span>
     {% if b.score %}<span class="card-rating"><span class="star" aria-hidden="true">★</span> {{ b.score }} <span class="muted">({{ b.score_n|num }} oy)</span></span>{% endif %}
-    <span class="book-state state-{{ b.status }}">{{ STATUS_NAMES[b.status] }}{% if b.status == 'suruyor' %}, {{ ago(b.last) }}{% endif %}</span>
+    {% if b.fan %}<span class="book-state state-fan">Hayran çevirisi</span>
+    {% else %}<span class="book-state state-{{ b.status }}">{{ STATUS_NAMES[b.status] }}{% if b.status == 'suruyor' %}, {{ ago(b.last) }}{% endif %}</span>{% endif %}
     <span class="bar thin"><span style="width: {{ b.pct }}%"></span></span>
     <span class="muted small">{{ b.done|num }} / {{ b.total|num }} bölüm</span>
   </a>

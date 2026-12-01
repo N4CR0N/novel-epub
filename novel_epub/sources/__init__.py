@@ -7,6 +7,7 @@ from .kakuyomu import Kakuyomu
 from .novelbin import NovelBin
 from .novelbuddy import NovelBuddy
 from .novelfull import NovelFull
+from .novelokutr import NovelOkuTR
 from .piaotia import Piaotia
 from .readwn import ReadWN
 from .royalroad import RoyalRoad
@@ -14,7 +15,7 @@ from .syosetu import Syosetu
 from .wattpad import Wattpad
 
 SOURCES: list[type[Source]] = [FreeWebNovel, NovelBin, NovelFull, RoyalRoad, ReadWN, NovelBuddy, Wattpad, Syosetu,
-                               Kakuyomu, Piaotia, Ixdzs]
+                               Kakuyomu, Piaotia, Ixdzs, NovelOkuTR]
 
 
 def source_for(url: str, fetcher: Fetcher) -> Source:
