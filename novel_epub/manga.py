@@ -263,7 +263,9 @@ def add(store: MangaStore, link: str) -> str:
     slug = slug or slugify(info["title"], mid)
     info["chapters"] = fetch_chapters(mid)
     info["updated"] = int(time.time())
-    store.save_meta(slug, info)
+    # Güncellemede bizim eklediğimiz alanlar (kalite denetimi, takipçi sayısı, sıra…) korunur.
+    old = store.meta(slug) or {}
+    store.save_meta(slug, {**old, **info})
     if info["cover_url"] and not (store.root / slug / "kapak.jpg").exists():
         try:
             (store.root / slug / "kapak.jpg").write_bytes(_get(info["cover_url"], raw=True))

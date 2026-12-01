@@ -261,3 +261,17 @@ def test_completed_import_needs_most_chapters_in_turkish_and_site_filters_by_sta
     done = c.get("/manga?durum=tamamlanan").get_data(as_text=True)
     assert "Seri a1" in done and "Devam Serisi" not in done and "Tamamlananlar (1)" in done
     assert "Devam Serisi" in c.get("/manga?durum=devam").get_data(as_text=True)
+
+
+def test_update_keeps_quality_check_and_follower_count(tmp_path, monkeypatch):
+    store = manga.MangaStore(tmp_path / "kutuphane-manga")
+    mid = "0123abcd-0000-4000-8000-0000000000b1"
+    monkeypatch.setattr(manga, "fetch_info", lambda m: {"id": m, "title": "Lorem Seri", "status": "completed", "cover_url": ""})
+    monkeypatch.setattr(manga, "fetch_chapters", lambda m: [{"index": 1, "number": "1", "id": "e1", "tr_id": "t1", "title": ""}])
+    slug = manga.add(store, mid)
+    meta = store.meta(slug)
+    meta.update({"tr_qc": {"score": 4}, "follows": 1234, "rank": 7})
+    store.save_meta(slug, meta)
+    assert manga.add(store, mid) == slug  # günlük güncelleme
+    after = store.meta(slug)
+    assert after["tr_qc"] == {"score": 4} and after["follows"] == 1234 and after["rank"] == 7
