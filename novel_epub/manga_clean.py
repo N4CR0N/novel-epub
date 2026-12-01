@@ -66,6 +66,27 @@ def _mode_color(px: np.ndarray) -> np.ndarray:
     return np.median(px[codes == vals[counts.argmax()]], axis=0)
 
 
+def inscribed_rect(inside: np.ndarray, rect: tuple[int, int, int, int], need: float = 0.97) -> tuple[int, int, int, int]:
+    """Balonun içinde kalan en geniş dikdörtgen: yazının alanından başlayıp her yana, eklenen satır/sütunun neredeyse
+    tamamı balonun içindeyse büyütülür (sivri/oval balonda dışarı taşan köşeler alınmaz)."""
+    H, W = inside.shape
+    x0, y0, x1, y1 = (int(v) for v in rect)
+    x0, y0, x1, y1 = max(0, x0), max(0, y0), min(W, max(x1, x0 + 1)), min(H, max(y1, y0 + 1))
+    step = max(1, int(max(x1 - x0, y1 - y0) / 60))
+    grew = True
+    while grew:
+        grew = False
+        if x0 - step >= 0 and inside[y0:y1, x0 - step:x0].mean() >= need:
+            x0 -= step; grew = True
+        if x1 + step <= W and inside[y0:y1, x1:x1 + step].mean() >= need:
+            x1 += step; grew = True
+        if y0 - step >= 0 and inside[y0 - step:y0, x0:x1].mean() >= need:
+            y0 -= step; grew = True
+        if y1 + step <= H and inside[y1:y1 + step, x0:x1].mean() >= need:
+            y1 += step; grew = True
+    return x0, y0, x1, y1
+
+
 def page_bubbles(img: np.ndarray) -> list[dict]:
     """Sayfadaki açık renkli balon/kutu adayları (modelden bağımsız): içi açık renkli, kapalı bir bölge ve içinde yazıya
     benzeyen "delikler" (çok sayıda küçük parça; tek büyük parça çizimdir). Model kutusu kayık geldiğinde öğeyi en
@@ -418,16 +439,12 @@ def process_page(blob: bytes, items: list[dict], quality: int = 80) -> tuple[lis
                 sx1, sy1 = min(W, xs2.max() + 9), min(H, ys2.max() + 9)
                 sub = (slice(sy0, sy1), slice(sx0, sx1))
                 clean[sub] = cv2.inpaint(clean[sub], dil[sub].astype(np.uint8) * 255, 3, cv2.INPAINT_TELEA)
-            # Türkçenin alanı: balonun iç alanına sığan dikdörtgen (oval balonda ~%76); sığmazsa iç alanın %90'ı
-            s = 0.94 if rect else 0.76
-            cx, cy = (ix0 + ix1) / 2, (iy0 + iy1) / 2
-            hw, hh = (ix1 - ix0) * s / 2, (iy1 - iy0) * (s + 0.04) / 2
-            area = (min(ex0, cx - hw), min(ey0, cy - hh), max(ex1, cx + hw), max(ey1, cy + hh))
-            area = (max(ix0, area[0]), max(iy0, area[1]), min(ix1, area[2]), min(iy1, area[3]))
-            m = 0.97 if rect else 0.9
-            mhw, mhh = (ix1 - ix0) * m / 2, (iy1 - iy0) * m / 2
-            mx = (max(ix0, cx - mhw), max(iy0, cy - mhh), min(ix1, cx + mhw), min(iy1, cy + mhh))
-            mx = (min(mx[0], area[0]), min(mx[1], area[1]), max(mx[2], area[2]), max(mx[3], area[3]))
+            # Türkçenin alanı: yazının alanından başlayıp balonun içinde kalarak büyüyen en geniş dikdörtgen (kenarlardan
+            # biraz pay); sığmazsa okuyucu en çok bu dikdörtgenin tamamını kullanır.
+            g = inscribed_rect(inside, (ex0, ey0, ex1, ey1))
+            mw, mh = (g[2] - g[0]) * 0.05, (g[3] - g[1]) * 0.05
+            mx = (g[0] + mw / 2, g[1] + mh / 2, g[2] - mw / 2, g[3] - mh / 2)
+            area = (g[0] + mw, g[1] + mh, g[2] - mw, g[3] - mh)
         cleaned.append(dil)
         o.update(area=_pct(*area, W, H), max=_pct(*mx, W, H), fs=round(fs_px * 100 / H, 3), color=color,
                  stroke=stroke, lines=lines, card=card)
