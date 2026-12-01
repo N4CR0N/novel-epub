@@ -396,3 +396,27 @@ def test_bubble_detection_separates_text_from_artwork_and_finds_dark_boxes():
     assert all(b[2] < 330 for b in boxes)  # hiçbiri kişinin üstüne taşmıyor
     top = [c for c in cands if c["text_bbox"][1] < 150][0]
     assert not top["shape"][230:270, 380 - top["bbox"][0]:460 - top["bbox"][0]].any()  # Türkçenin alanı çizime girmez
+
+
+def test_marked_requests_cover_a_chapter_in_few_balanced_packets():
+    assert manga.mark_groups([8] * 20) == [list(range(10)), list(range(10, 20))]  # 20 sayfa: 2 istek (eskiden 5)
+    assert [len(g) for g in manga.mark_groups([8] * 35)] == [12, 12, 11]
+    assert [len(g) for g in manga.mark_groups([30] * 12)] == [4, 4, 4]  # işaret sınırı
+    assert manga.mark_groups([]) == [] and manga.mark_groups([0, 0]) == [[0, 1]]
+
+
+def test_cut_off_answer_asks_missing_pages_again():
+    cand = {"text_bbox": (10, 10, 50, 30)}
+    asked = []
+
+    def complete(model, messages, **kw):
+        n = sum(1 for p in messages[0]["content"] if p["type"] == "image")
+        asked.append(n)
+        upto = 2 if len(asked) == 1 else n  # ilk yanıt yarıda kesildi
+        return _reply({"pages": [{"page": i + 1, "marks": [{"id": 1, "text": "Lorem", "tr": f"Türkçe {i}"}]}
+                                 for i in range(upto)]})
+
+    images = [(b"x", "image/jpeg")] * 4
+    pages, _ = manga.translate_marked(images, [[cand]] * 4, [(100, 100)] * 4, {}, [], ["gemini/iyi"],
+                                      complete=complete, log=lambda *a: None)
+    assert asked == [4, 1, 1] and all(p["items"] for p in pages)
