@@ -445,3 +445,60 @@ def test_daily_budget_stops_manga_and_skips_overload_errors(tmp_path, monkeypatc
     with pytest.raises(manga.BudgetExhausted):
         manga._ask(parts, ["gemini/iyi"], complete, log=lambda *a: None)
     assert len(calls) == 3 and budget.used() == 2
+
+
+def test_ocr_text_is_translated_in_one_request_with_series_memory():
+    cand = {"text_bbox": (100, 100, 300, 200)}
+    blocks = [[{"text": "LOREM IPSUM", "bbox": (110, 110, 290, 190), "conf": 0.97, "lines": 2, "cand": 0},
+               {"text": "DOLOR", "bbox": (500, 600, 600, 640), "conf": 0.95, "lines": 1, "cand": None},
+               {"text": "12", "bbox": (10, 980, 30, 995), "conf": 0.99, "lines": 1, "cand": None}],
+              [{"text": "SIT AMET", "bbox": (50, 50, 150, 80), "conf": 0.9, "lines": 1, "cand": None}]]
+    seen = {}
+
+    def complete(model, messages, **kw):
+        seen["prompt"] = messages[0]["content"][0]["text"]
+        seen["images"] = sum(1 for p in messages[0]["content"] if p["type"] == "image")
+        return _reply({"items": [{"id": "s1-1", "tr": "Selam", "kind": "balon"},
+                                 {"id": "s1-2", "tr": "Acı", "kind": "anlatim"},
+                                 {"id": "s1-3", "tr": "", "kind": "cop"},
+                                 {"id": "s2-1", "tr": "", "kind": "kredi"}],
+                       "skip_pages": [2], "terms": [{"src": "Lorem", "tr": "Lorem"}],
+                       "address": [{"from": "Lorem", "to": "Ipsum", "form": "siz"}],
+                       "memory": {"summary": "Lorem ipsum ile tanışır.", "characters": [{"name": "Lorem", "note": "kahraman"}]}})
+
+    pages, extra = manga.translate_ocr(blocks, [[cand], []], [b"x", b"y"], [(1000, 1000), (1000, 1000)], "Lorem",
+                                       {"Lorem": "Lorem", "Kaput": "Kaput"}, {"summary": "", "characters": [], "address": []},
+                                       ["önceki satır"], "", ["gemini/iyi"], complete=complete, log=lambda *a: None)
+    assert seen["images"] == 2 and "s1-2 [serbest, orta-orta]: DOLOR" in seen["prompt"]
+    assert '"Kaput"' not in seen["prompt"]  # sözlükten yalnız bölümde geçen terimler gider
+    first = pages[0]["items"]
+    assert [it["tr"] for it in first] == ["Selam", "Acı"]  # sayfa numarası (cop) dizilmez
+    assert first[0]["mark_box"] == [10.0, 10.0, 10.0, 20.0] and "mark_box" not in first[1] and first[1]["ocr"]
+    assert pages[1]["skip"] and not pages[1]["items"]  # balonsuz künyeye dokunulmaz
+    mem = manga.merge_memory({"summary": "", "characters": [], "address": [{"from": "Lorem", "to": "Ipsum", "form": "sen"}]},
+                             extra["memory"], extra["address"])
+    assert mem["address"] == [{"from": "Lorem", "to": "Ipsum", "form": "sen"}]  # hitap ilk kayıtta sabit
+    assert mem["summary"].startswith("Lorem") and mem["characters"][0]["note"] == "kahraman"
+
+
+def test_ocr_lines_join_inside_bubbles_and_cluster_free_text():
+    cv2 = pytest.importorskip("cv2")
+    import numpy as np
+    from novel_epub import manga_clean
+
+    img = np.full((800, 600, 3), 90, np.uint8)
+    cv2.ellipse(img, (300, 200), (160, 90), 0, 0, 360, (255, 255, 255), -1)
+    cv2.ellipse(img, (300, 200), (160, 90), 0, 0, 360, (0, 0, 0), 3)
+    cv2.putText(img, "LOREM", (220, 195), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 0), 3)
+    cv2.putText(img, "IPSUM", (220, 235), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 0), 3)
+    cands = manga_clean.page_bubbles(img)
+    lines = [{"x0": 218, "y0": 170, "x1": 330, "y1": 198, "t": "LOR-", "c": 0.97},
+             {"x0": 218, "y0": 210, "x1": 330, "y1": 238, "t": "EM IPSUM", "c": 0.96},
+             {"x0": 60, "y0": 600, "x1": 200, "y1": 625, "t": "DOLOR SIT", "c": 0.93},
+             {"x0": 60, "y0": 630, "x1": 160, "y1": 655, "t": "AMET", "c": 0.92},
+             {"x0": 560, "y0": 770, "x1": 585, "y1": 790, "t": "12", "c": 0.99}]
+    blocks = manga_clean.ocr_blocks(img, cands, lines)
+    texts = {b["text"]: b for b in blocks}
+    assert set(texts) == {"LOREM IPSUM", "DOLOR SIT AMET"}  # bölünmüş kelime birleşti, sayfa no atıldı
+    assert texts["LOREM IPSUM"]["cand"] is not None and texts["DOLOR SIT AMET"]["cand"] is None
+    assert texts["DOLOR SIT AMET"]["lines"] == 2

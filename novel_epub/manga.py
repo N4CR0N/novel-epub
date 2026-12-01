@@ -322,6 +322,18 @@ class MangaStore:
     def save_glossary(self, slug: str, g: dict) -> None:
         (self.root / slug / "sozluk.json").write_text(json.dumps(g, ensure_ascii=False, indent=1), "utf-8")
 
+    def memory(self, slug: str) -> dict:
+        """Seri hafızası: hikâye özeti, karakter notları, kalıcı sen/siz tablosu (romanlardaki hafiza.json gibi)."""
+        try:
+            data = json.loads((self.root / slug / "hafiza.json").read_text("utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        return {"summary": str(data.get("summary") or ""), "characters": list(data.get("characters") or []),
+                "address": list(data.get("address") or [])}
+
+    def save_memory(self, slug: str, mem: dict) -> None:
+        (self.root / slug / "hafiza.json").write_text(json.dumps(mem, ensure_ascii=False, indent=1), "utf-8")
+
 
 def add(store: MangaStore, link: str) -> str:
     mid = manga_id(link)
@@ -397,6 +409,33 @@ Sözlük: {glossary}
 Bir önceki sayfaların son satırları (bağlam): {context}
 Yalnız JSON döndür: {{"pages": [{{"page": 1, "skip": false, "marks": [{{"id": 1, "text": "...", "tr": "...",
 "kind": "balon", "italic": false, "bold": false, "caps": true}}], "extra": []}}], "terms": [{{"src": "...", "tr": "..."}}]}}"""
+
+PROMPT_OCR = """Sen deneyimli bir manga çevirmenisin. "{title}" adlı seriden bir bölümün {n} sayfasını Türkçeye çeviriyorsun.
+Sayfalardaki yazılar OCR ile okundu; aşağıda her biri "s<sayfa>-<no>" kimliğiyle, okuma sırasıyla (sağdan sola)
+listelendi. Köşeli parantezde yeri: "balon" = konuşma balonu ya da kutu içinde, "serbest" = çizim ya da desenli zemin
+üstünde. Sayfaların küçük görselleri ekte: kimin kime konuştuğunu, sahneyi ve tonu görsellerden anla, metni listeden al.
+OCR bazen harf karıştırır ya da kelimeyi böler: bağlamdan ve görselden düzelterek çevir.
+Her kimlik için "items" listesine: "id", "tr", "kind":
+- "tr": Türkçesi: doğal, çağdaş, gündelik konuşma dili; balona sığsın diye özgün metinden belirgin uzun olmasın;
+  karakterin konuşma tarzını koru. Anlatımda "-maktadır" kullanma; eski/ağdalı kelime kullanma.
+- "kind": "balon" (konuşma), "dusunce", "anlatim" (anlatım kutusu), "bagirma", "yazi" (tabela/ekran/kâğıt),
+  "el" (el yazısı), "efekt" (ses efekti: "tr" boş), "kredi" (çeviri grubunun künyesi, bağış/Discord/site reklamı;
+  bölüm başlığı kredi değildir: "tr" boş), "cop" (sayfa numarası, filigran, anlamsız OCR okuması: "tr" boş).
+Hikâyesi olmayan (yalnız künye/reklam/bağış) sayfaların numaralarını "skip_pages" listesine yaz.
+{style}Adları ve terimleri sözlükle tutarlı çevir; yeni karakter, yer ya da teknik ad çıkarsa "terms" listesine ekle.
+Sözlük: {glossary}
+Sen/siz: aşağıdaki hitap tablosuna uy (bir kez belirlenen hitap değişmez); yeni bir ilişkide hitap belirlersen
+"address" listesine ekle ("from" konuşan, "to" konuşulan, "form": "sen" ya da "siz").
+Hitap tablosu: {address}
+Hikâyenin şimdiye kadarki özeti: {summary}
+Karakterler: {characters}
+Önceki bölümün son satırları: {context}
+Bölümün sonunda "memory" alanına: "summary" (bu bölüm dahil hikâyenin en çok 120 kelimelik güncel özeti),
+"characters" (yalnız yeni ya da durumu değişen karakterler: {{"name", "note"}}, kısa not).
+Yazılar:
+{lines}
+Yalnız JSON döndür: {{"items": [{{"id": "s1-1", "tr": "...", "kind": "balon"}}], "skip_pages": [],
+"terms": [{{"src": "...", "tr": "..."}}], "address": [], "memory": {{"summary": "...", "characters": []}}}}"""
 
 QC_PROMPT = """Aşağıdaki {n} sayfa, bir mangaya yapılmış hazır bir Türkçe hayran çevirisinden örnek sayfalar (sayfa 1–{n}).
 Değerlendir:
@@ -683,9 +722,116 @@ def _bare(it: dict) -> dict:
     return {**it, "area": [y0 / 10, x0 / 10, (y1 - y0) / 10, (x1 - x0) / 10], "fs": 0}
 
 
+OCR_PAGES = 40  # OCR yolunda tek istekteki en çok sayfa (metin ve küçük görseller ufak: bölüm çoğu zaman tek istek)
+
+
+def _where(bbox, W: int, H: int) -> str:
+    cx, cy = (bbox[0] + bbox[2]) / 2 / W, (bbox[1] + bbox[3]) / 2 / H
+    return ("üst" if cy < 1 / 3 else "orta" if cy < 2 / 3 else "alt") + "-" + \
+        ("sol" if cx < 1 / 3 else "orta" if cx < 2 / 3 else "sağ")
+
+
+def merge_memory(mem: dict, new: dict | None, address: list | None) -> dict:
+    """Seri hafızasına bölümün getirdiklerini ekler: özet yenilenir, karakter notu güncellenir, hitap ilk kayıtta sabit."""
+    new = new if isinstance(new, dict) else {}
+    chars = {c["name"]: c for c in mem.get("characters") or [] if isinstance(c, dict) and c.get("name")}
+    for c in new.get("characters") or []:
+        if isinstance(c, dict) and str(c.get("name") or "").strip():
+            name = str(c["name"]).strip()[:60]
+            chars.pop(name, None)  # güncellenen sona: en yeniler kalır
+            chars[name] = {"name": name, "note": str(c.get("note") or "").strip()[:200]}
+    addr = [a for a in mem.get("address") or [] if isinstance(a, dict)]
+    seen = {(str(a.get("from", "")).lower(), str(a.get("to", "")).lower()) for a in addr}
+    for a in address or []:
+        if not isinstance(a, dict) or str(a.get("form", "")).lower() not in ("sen", "siz"):
+            continue
+        key = (str(a.get("from", "")).strip().lower(), str(a.get("to", "")).strip().lower())
+        if all(key) and key not in seen:
+            seen.add(key)
+            addr.append({"from": str(a["from"]).strip()[:60], "to": str(a["to"]).strip()[:60],
+                         "form": str(a["form"]).lower()})
+    summary = str(new.get("summary") or "").strip() or mem.get("summary", "")
+    return {"summary": summary[:1500], "characters": list(chars.values())[-80:], "address": addr[:200]}
+
+
+def translate_ocr(blocks: list[list[dict]], cands: list[list[dict]], thumbs: list[bytes], sizes: list[tuple[int, int]],
+                  title: str, glossary: dict, memory: dict, context: list[str], style: str, models: list[str],
+                  complete=None, log=print) -> tuple[list[dict], dict]:
+    """OCR yolu: yazıları yerel OCR okudu (manga_clean.ocr_blocks), model metni çevirir ve küçük görsellerden sahneyi
+    görür; bölüm tek istekte gider. Döner ([{skip, items}], {model, terms, memory, address})."""
+    from .translator import relevant_glossary
+
+    lines, ids = [], {}
+    for p, page in enumerate(blocks):
+        W, H = sizes[p]
+        for k, b in enumerate(page, 1):
+            bid = f"s{p + 1}-{k}"
+            ids[bid] = (p, b)
+            lines.append(f"{bid} [{'balon' if b['cand'] is not None else 'serbest'}, {_where(b['bbox'], W, H)}]: "
+                         f"{b['text'][:300]}")
+    pages: list[dict] = [{"skip": False, "items": []} for _ in blocks]
+    empty = {"model": "", "terms": {}, "memory": None, "address": []}
+    if not ids:
+        return pages, empty
+    text_all = " ".join(b["text"] for page in blocks for b in page)
+    chars = [f"{c['name']}: {c.get('note', '')}" for c in memory.get("characters") or []][-40:]
+    prompt = PROMPT_OCR.format(
+        title=title, n=len(blocks), style=style, lines="\n".join(lines),
+        glossary=json.dumps(relevant_glossary(glossary, text_all, 150), ensure_ascii=False),
+        address=json.dumps(memory.get("address") or [], ensure_ascii=False)[:3000],
+        summary=memory.get("summary") or "(ilk bölüm)", characters="; ".join(chars)[:3000] or "-",
+        context=json.dumps(context[-6:], ensure_ascii=False))
+    data, model = _ask(_image_parts(prompt, [(t, "image/jpeg") for t in thumbs]), models, complete, log,
+                       max_tokens=24000)
+    for n in data.get("skip_pages") or []:
+        try:
+            if 1 <= int(n) <= len(pages):
+                pages[int(n) - 1]["skip"] = True
+        except (TypeError, ValueError):
+            pass
+    got: set[str] = set()
+    for it in data.get("items") or []:
+        bid = str((it or {}).get("id") or "") if isinstance(it, dict) else ""
+        if bid not in ids:
+            continue
+        got.add(bid)
+        p, b = ids[bid]
+        kind = str(it.get("kind") or "balon")[:10]
+        tr = str(it.get("tr") or "").strip()
+        if kind in ("cop", "efekt") or (kind != "kredi" and not tr):
+            continue
+        kind = kind if kind in KINDS else "balon"
+        if kind == "kredi" and b["cand"] is None:
+            continue  # balonsuz künyeye dokunma (bölüm başlığıyla iç içe olabiliyor)
+        W, H = sizes[p]
+        x0, y0, x1, y1 = cands[p][b["cand"]]["text_bbox"] if b["cand"] is not None else b["bbox"]
+        o = {"box": [int(y0 * 1000 / H), int(x0 * 1000 / W), int(y1 * 1000 / H), int(x1 * 1000 / W)],
+             "text": b["text"][:400], "tr": "" if kind == "kredi" else tr[:500], "kind": kind, "angle": 0.0,
+             "ocr": True, "lines": b["lines"]}
+        if b["cand"] is not None:
+            o["mark_box"] = [round(y0 * 100 / H, 3), round(x0 * 100 / W, 3), round((y1 - y0) * 100 / H, 3),
+                             round((x1 - x0) * 100 / W, 3)]
+        pages[p]["items"].append(o)
+    terms = {str(t.get("src")): str(t.get("tr")) for t in data.get("terms") or []
+             if isinstance(t, dict) and t.get("src") and t.get("tr")}
+    missing = sorted({p for bid, (p, _) in ids.items() if bid not in got}
+                     - {p for bid, (p, _) in ids.items() if bid in got})
+    if missing and got and len(blocks) > 1:  # yanıt kesildi: hiç yanıtlanmayan sayfalar bir kez daha
+        log(f"  yanıtta {len(missing)} sayfa eksik; yeniden soruluyor")
+        sub, extra = translate_ocr([blocks[i] for i in missing], [cands[i] for i in missing],
+                                   [thumbs[i] for i in missing], [sizes[i] for i in missing], title,
+                                   {**glossary, **terms}, memory, context, style, models, complete, log)
+        for i, page in zip(missing, sub):
+            pages[i] = page
+        terms.update(extra["terms"])
+    mem = data.get("memory") if isinstance(data.get("memory"), dict) else None
+    return pages, {"model": model, "terms": terms, "memory": mem, "address": data.get("address") or []}
+
+
 def translate_chapter(store: MangaStore, slug: str, chapter: dict, models: list[str], complete=None, fetch=None,
-                      log=print, get=None) -> dict:
-    """Bölümü çevirir: model küçük (data-saver) görsellerle okur, dizgi tam boy görselden hesaplanır."""
+                      log=print, get=None, mode: str = "isaret") -> dict:
+    """Bölümü çevirir. mode "isaret": yazı alanları numaralı çerçevelerle işaretlenir, model görselden okuyup çevirir;
+    "ocr": yazıları yerel OCR okur, model metni çevirir (bölüm tek istek, seri hafızasıyla). Dizgi tam boy görselden."""
     get = get or (lambda u: _get(u, raw=True))
     links = (fetch or at_home)(chapter["id"])
     glossary = store.glossary(slug)
@@ -706,7 +852,24 @@ def translate_chapter(store: MangaStore, slug: str, chapter: dict, models: list[
     images = [None] * len(saver)
     fulls: list[bytes | None] = [None] * len(saver)
     prepared = None
-    if mc is not None:
+    ocr = None
+    if mode == "ocr" and mc is not None and mc.ocr_available():
+        try:
+            blocks, cands, thumbs, sizes = [], [], [], []
+            for pno, u in enumerate(saver):
+                full = get(links["full"][pno]) if links.get("full") else get(u)
+                fulls[pno] = full
+                im = mc.decode(full)
+                c = mc.page_bubbles(im)
+                blocks.append(mc.ocr_blocks(im, c))
+                cands.append(c)
+                thumbs.append(mc.thumb(im))
+                sizes.append((im.shape[1], im.shape[0]))
+                del im
+            ocr = (blocks, cands, thumbs, sizes)
+        except Exception as e:  # noqa: BLE001 — OCR olmadı: işaretli yol
+            log(f"  OCR yapılamadı ({type(e).__name__}); işaretli yoldan çevriliyor")
+    if ocr is None and mc is not None:
         # Yazı alanları önce görüntü işlemeyle bulunur, model numaralı işaretleri okuyup çevirir (yer kaymaz).
         try:
             marked, cands, sizes = [], [], []
@@ -722,13 +885,30 @@ def translate_chapter(store: MangaStore, slug: str, chapter: dict, models: list[
             prepared = (marked, cands, sizes)
         except Exception as e:  # görsel çözülemedi: eski yol (model yerleri kendisi bulur)
             log(f"  işaretleme yapılamadı ({type(e).__name__}); işaretsiz çevriliyor")
-    if prepared:
+    if ocr:
+        from . import translator as _tr
+
+        meta = store.meta(slug) or {}
+        key = _tr.pick_style(meta.get("genres") or [])
+        style = _tr.STYLE_PRESETS[key]["text"].format(target="Türkçe") + "\n" if key else ""
+        memory = store.memory(slug)
+        n = len(saver)
+        groups = [list(range(k, min(k + OCR_PAGES, n))) for k in range(0, n, OCR_PAGES)]
+    elif prepared:
         groups = mark_groups([len(c) for c in prepared[1]])
     else:
         groups = [list(range(k, min(k + PAGES_PER_REQUEST, len(saver)))) for k in range(0, len(saver), PAGES_PER_REQUEST)]
     by_page: dict[int, dict] = {}
     for group in groups:
-        if prepared:
+        if ocr:
+            pages, extra = translate_ocr([ocr[0][i] for i in group], [ocr[1][i] for i in group],
+                                         [ocr[2][i] for i in group], [ocr[3][i] for i in group],
+                                         meta.get("title") or slug, glossary, memory, context, style, models,
+                                         complete, log)
+            if extra["memory"] is not None or extra["address"]:
+                memory = merge_memory(memory, extra["memory"], extra["address"])
+                store.save_memory(slug, memory)
+        elif prepared:
             pages, extra = translate_marked([prepared[0][i] for i in group], [prepared[1][i] for i in group],
                                             [prepared[2][i] for i in group], glossary, context, models, complete, log)
         else:
@@ -756,7 +936,8 @@ def translate_chapter(store: MangaStore, slug: str, chapter: dict, models: list[
         laid = _layout(page, full, patch_dir, pno, log)
         out_pages.append({"file": links["files"][pno], **laid})
     data = {"index": chapter["index"], "number": chapter["number"], "chapter_id": chapter["id"], "v": 2,
-            "title": chapter.get("title") or "", "pages": out_pages, "model": model, "t": int(time.time())}
+            "title": chapter.get("title") or "", "pages": out_pages, "model": model, "t": int(time.time()),
+            "yol": "ocr" if ocr else "isaret" if prepared else "kutu"}
     store.save(slug, data)
     return data
 
@@ -898,14 +1079,14 @@ def import_turkish(store: MangaStore, limit: int, min_chapters: int = 15, models
 
 
 def process_chapter(store: MangaStore, slug: str, chapter: dict, models: list[str], log=print, prefer_tr: bool = True,
-                    **kw) -> dict | None:
+                    mode: str = "isaret", **kw) -> dict | None:
     """Önce hazır Türkçe (denetimden geçerse), yoksa İngilizcesinden yapay zekâ çevirisi."""
     if prefer_tr and chapter.get("tr_id"):
         data = use_turkish(store, slug, chapter, models, log=log, **kw)
         if data:
             return data
     if chapter.get("id"):
-        return translate_chapter(store, slug, chapter, models, log=log, **kw)
+        return translate_chapter(store, slug, chapter, models, log=log, mode=mode, **kw)
     return None
 
 
@@ -926,6 +1107,8 @@ def main(argv: list[str] | None = None) -> None:
     c.add_argument("--model", default=os.environ.get("NOVEL_EPUB_MANGA_MODELS", DEFAULT_MODELS))
     c.add_argument("--makine", action="store_true", help="hazır Türkçe bölümü kullanma, hep İngilizcesinden çevir")
     c.add_argument("--yeniden", action="store_true", help="çevrilmiş bölümleri de baştan çevir")
+    c.add_argument("--yol", choices=("isaret", "ocr"), default=os.environ.get("NOVEL_EPUB_MANGA_PATH", "isaret"),
+                   help="isaret: model işaretli görselden okur; ocr: yerel OCR okur, model metni çevirir (tek istek)")
     sub.add_parser("guncelle", help="bütün mangaların bölüm listesini yeniler, yeni hazır Türkçe bölümleri işaretler")
     t = sub.add_parser("turkce", help="en popüler, hazır Türkçesi olan mangaları ekler (yapay zekâ çevirisi yok)")
     t.add_argument("--en-cok", type=int, default=50)
@@ -996,7 +1179,7 @@ def main(argv: list[str] | None = None) -> None:
         for ch in todo:
             t0 = time.time()
             try:
-                data = process_chapter(store, a.slug, ch, models, prefer_tr=not a.makine)
+                data = process_chapter(store, a.slug, ch, models, prefer_tr=not a.makine, mode=a.yol)
             except RuntimeError as e:
                 print(f"Bölüm {ch['number']}: durdu ({e})")
                 break
