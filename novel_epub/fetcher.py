@@ -94,7 +94,8 @@ class Fetcher:
         elif urlsplit(url).scheme not in ("http", "https"):
             check_url(url)
 
-    def get(self, url: str, headers: dict | None = None, referer: str | None = None):
+    def get(self, url: str, headers: dict | None = None, referer: str | None = None, data: bytes | None = None):
+        """GET (data verilirse POST: ör. WordPress/Madara bölüm listesi ucu)."""
         self._check(url)
         last_err: Exception | None = None
         for attempt in range(self.retries):
@@ -103,7 +104,8 @@ class Fetcher:
             if referer:
                 hdrs["Referer"] = referer
             try:
-                resp = self.session.get(url, headers=hdrs, timeout=self.timeout)
+                resp = (self.session.post(url, headers=hdrs, data=data, timeout=self.timeout) if data is not None
+                        else self.session.get(url, headers=hdrs, timeout=self.timeout))
             except Exception as e:  # ağ hatası
                 last_err = e
                 self._sleep(2 ** attempt)
