@@ -61,6 +61,8 @@ def genres_of(meta: dict) -> list[str]:
 
 def origin_of(meta: dict) -> str:
     """Kökeni yazar adından, siteden ve türlerden tahmin eder (bilinmiyorsa boş)."""
+    if meta.get("origin") in ("japon", "kore", "cin"):
+        return meta["origin"]  # hazır Türkçe aktarımında diğer adlardan bulunmuş
     src, author, genres = meta.get("source") or "", meta.get("author") or "", (meta.get("genres") or "").lower()
     if src in ("syosetu", "kakuyomu") or re.search(r"[぀-ヿ]", author):
         return "japon"
@@ -196,7 +198,10 @@ class Library:
                         "genres": m.get("genres") or "", "genre_list": genres_of(m), "origin": origin_of(m),
                         "description": m.get("description") or "",
                         "cover_url": m.get("cover_url") or "", "total": total, "done": done, "pct": pct,
-                        "status": status, "last": last, "order": order, "added": added, "top": top})
+                        "status": status, "last": last, "order": order, "added": added, "top": top,
+                        # hazır Türkçe hayran çevirisi (hazir.py): dış kaynak puanları kitap.json'da
+                        "fan": bool(m.get("fan")), "ext": m.get("ext") or {}, "meta_info": m.get("info") or {},
+                        "ext_score": m.get("ext_score"), "ext_count": m.get("ext_count") or 0})
         deltas = self._deltas({b["slug"]: b["done"] for b in out}, now)
         for b in out:
             b["day"] = deltas.get(b["slug"], 0)
@@ -567,6 +572,22 @@ class Synopses:
         return count
 
 
+def big_number(n) -> str:
+    """Okunuşu kolay büyük sayı: 83379146 → "83 milyon", 1250000 → "1,3 milyon", 45200 → "45 bin"."""
+    n = int(n or 0)
+    for unit, word in ((1_000_000_000, "milyar"), (1_000_000, "milyon"), (1000, "bin")):
+        if n >= unit:
+            v = n / unit
+            return (f"{v:.1f}".replace(".", ",").replace(",0", "") if v < 10 else f"{v:.0f}") + " " + word
+    return str(n)
+
+
+def rating_url(meta: dict) -> str:
+    """Puanın haftalık yenilendiği sayfa: kitabın indirildiği İngilizce sayfa; hayran çevirisinde Webnovel sayfası
+    (Türkçe sitenin kendisi değil)."""
+    return meta.get("rating_url") or ("" if meta.get("fan") else meta.get("url", ""))
+
+
 def popularity(b: dict) -> float:
     """Popülerlik: kaynak sitedeki oy sayısı (logaritmik) + buradaki okur, favori, puan, yorum."""
     import math
@@ -778,7 +799,9 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
             b["readers"], b["ncomments"] = readers.get(b["slug"], 0), ncomments.get(b["slug"], 0)
             s_ = src.get(b["slug"], {})
             b["src_score"], b["src_count"], b["src_site"] = s_.get("score"), s_.get("count", 0), s_.get("site", "")
-            b["info"] = s_.get("info", {})
+            if not b["src_score"] and b.get("ext_score"):  # hayran çevirisi: dış kaynak (Webnovel/Syosetu) puanı
+                b["src_score"], b["src_count"] = b["ext_score"], b.get("ext_count", 0)
+            b["info"] = {**(b.get("meta_info") or {}), **{k: v for k, v in (s_.get("info") or {}).items() if v}}
             b["work_done"] = (b["info"].get("status") or "").strip().lower() in ("completed", "complete", "finished")
             b["synopsis"] = synopses.text(b["slug"], b["description"])
             # Birleşik puan: kaynak puanı SOURCE_WEIGHT oy gibi, buradaki her oy bir oy.
@@ -786,12 +809,13 @@ def create_app(library: Path, data: Path, queue_file: Path | None = None, secure
             n = w + b["votes"]
             b["score"] = round(((b["src_score"] or 0) * w + b["rating"] * b["votes"]) / n, 1) if n else 0
             b["score_n"] = b["src_count"] + b["votes"]
-        source_ratings.refresh_async([(b["slug"], (lib.meta(b["slug"]) or {}).get("url", "")) for b in books])
+        source_ratings.refresh_async([(b["slug"], rating_url(lib.meta(b["slug"]) or {})) for b in books])
         return books
 
     def back_to(slug: str, chapter: int = 0, anchor: str = "yorumlar") -> Response:
         return redirect(f"{url_for('book', slug=slug)}#{anchor}")
     app.jinja_env.filters["num"] = lambda n: f"{int(n or 0):,}".replace(",", ".")
+    app.jinja_env.filters["big"] = big_number
     # Listede numara ayrı sütunda: başlıktaki "Bölüm 12:" tekrarını at.
     app.jinja_env.filters["short"] = lambda t: re.sub(r"^\s*(Bölüm|Chapter)\s*\d+\s*[:.\-–—]?\s*", "", t or "") or t
     app.jinja_env.globals.update(STATUS_NAMES=STATUS_NAMES, ORIGINS=ORIGINS, SORTS=SORTS, hue=_hue,
