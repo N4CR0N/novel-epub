@@ -462,3 +462,8 @@ def test_english_left_terms_skip_pinyin_names():
     out = {i: Chapter(i, "c", "u", ["Lord Starquix, Fiend Eye yakınında Meng Chuan'a eğildi."]) for i in (1, 2, 3)}
     found = [t["source"] for t in quality.english_left_terms(src, out, {}, {"fiend", "eye", "near"})]
     assert found == ["Fiend Eye", "Lord Starquix"]  # "Meng Chuan" pinyin ad: dokunulmaz
+
+
+def test_pinyin_names_are_recognised():
+    assert all(quality.is_pinyin(w) for w in ("Meng", "Chuan", "Qiyue", "Dajiang", "Xingwu", "Yuantong", "Tiange", "Ah"))
+    assert not any(quality.is_pinyin(w) for w in ("Fairy", "Lord", "Starquix", "Fiend", "Myriad", "Eon"))
