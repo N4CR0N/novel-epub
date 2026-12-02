@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from pathlib import Path
 from typing import Callable
 
 from .models import Chapter
@@ -495,8 +496,7 @@ class Translator:
         self.book_notes = ""  # kitaba özel çeviri talimatı (talimat.txt)
         self.style = ""  # türe göre hazır istem (STYLE_PRESETS anahtarı)
         self._budgets: dict[str, int] = {}  # paket bütçesi model başına (bkz. budget)
-        self.ratio = dict(START_RATIO)
-        self.thought_tokens = 2000.0  # düşünme token'ı ortalaması (yanıt tavanından yer)
+        self._learned: dict[str, dict] = {}  # model başına: kaynak birimi başına çıktı token'ı + düşünme ortalaması
         self.last_usage: tuple[int, int] | None = None
         # Hikâye hafızası (iş tarafı kitap önbelleğinden yükler/kaydeder).
         self.memory: dict = {"summary": "", "characters": {}, "address": {}}
@@ -823,6 +823,28 @@ class Translator:
         kind, n = self.source_units(ch)
         return int(n * self.ratio[kind]) + 60  # başlık + JSON payı
 
+    def _model_state_for(self, model: str) -> dict:
+        if not hasattr(self, "_learned"):
+            self._learned = {}
+        return self._learned.setdefault(model, {"ratio": dict(START_RATIO), "thought": 2000.0})
+
+    def _model_state(self) -> dict:
+        """Modelin öğrenilmiş değerleri. Çıktı oranı modele göre çok değişir (DeepSeek düşünmesiyle birlikte bölüm başına
+        ~14 bin token, Gemini ~6 bin): ortak oran DeepSeek'e 2–3 bölüm koyduruyordu, yanıt 32 bin tavanında kesiliyordu."""
+        return self._model_state_for(getattr(self, "model", ""))
+
+    @property
+    def ratio(self) -> dict:
+        return self._model_state()["ratio"]
+
+    @property
+    def thought_tokens(self) -> float:
+        return self._model_state()["thought"]
+
+    @thought_tokens.setter
+    def thought_tokens(self, value: float) -> None:
+        self._model_state()["thought"] = float(value)
+
     @property
     def budget(self) -> int:
         """Paket bütçesi model başına öğrenilir: yanıt tavanı küçük bir yedek modelde (ör. DeepSeek) kesilen yanıt
@@ -856,10 +878,12 @@ class Translator:
         return group
 
     def learn(self, chs: list[Chapter], ok: bool) -> None:
-        """Gerçek token kullanımından oranı ve bütçeyi günceller."""
+        """Gerçek token kullanımından oranı ve bütçeyi günceller (model başına; dosyaya yazılır, sonraki çalıştırma
+        sıfırdan öğrenmez)."""
         if not ok:
             self.budget = max(MIN_BUDGET, int(self.budget * 0.6))
             self.log(f"  istek bütçesi küçültüldü → {self.budget:,} token")
+            self._save_learned()
             return
         if self.last_usage:
             out_tok, thought = self.last_usage
@@ -869,6 +893,36 @@ class Translator:
                 self.ratio[kind] = 0.7 * self.ratio[kind] + 0.3 * (out_tok / units)
             self.thought_tokens = 0.7 * self.thought_tokens + 0.3 * thought
         self.budget = min(MAX_BUDGET, int(self.budget * 1.1))
+        self._save_learned()
+
+    def load_learned(self, path: Path) -> None:
+        """Önceki çalıştırmaların model başına öğrendiği oran, düşünme payı ve paket bütçesi."""
+        self.learned_path = Path(path)
+        try:
+            data = json.loads(self.learned_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        for model, st in (data if isinstance(data, dict) else {}).items():
+            if not isinstance(st, dict):
+                continue
+            ratio = {k: float(v) for k, v in (st.get("ratio") or {}).items() if k in START_RATIO and float(v) > 0}
+            self._model_state_for(model).update({"ratio": {**START_RATIO, **ratio},
+                                                 "thought": float(st.get("thought") or 2000.0)})
+            if st.get("budget"):
+                self._budgets[model] = max(MIN_BUDGET, min(MAX_BUDGET, int(st["budget"])))
+
+    def _save_learned(self) -> None:
+        path = getattr(self, "learned_path", None)
+        if not path:
+            return
+        data = {m: {"ratio": {k: round(v, 3) for k, v in st["ratio"].items()}, "thought": round(st["thought"]),
+                    "budget": getattr(self, "_budgets", {}).get(m)} for m, st in self._learned.items()}
+        try:
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(path)
+        except OSError:
+            pass
 
     def min_length_ratio(self, ch: Chapter) -> float:
         """Toplu çeviride "eksik çevrilmiş" sayılmadan önce çevirinin kaynağa göre en kısa olabileceği oran.

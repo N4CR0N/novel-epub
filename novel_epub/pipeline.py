@@ -361,6 +361,8 @@ class Job:
         from . import usage as _usage
 
         tr.ledger = _usage.from_env(Path(o.library).parent / "kullanim.jsonl")
+        if hasattr(tr, "load_learned"):  # model başına öğrenilmiş paket boyu (sahte çevirmenlerde yok)
+            tr.load_learned(Path(o.library).parent / "paket-ogrenme.json")
         import time as _time
 
         run_started = _time.time()
