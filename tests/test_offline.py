@@ -1271,3 +1271,19 @@ def test_request_budget_is_learned_per_model():
     assert tr.budget < START_BUDGET
     tr.model = "gemini/iyi"
     assert tr.budget == START_BUDGET
+
+
+def test_output_ratio_is_learned_per_model_and_kept_between_runs(tmp_path: Path):
+    tr = _fake_translator()
+    tr.load_learned(tmp_path / "paket.json")
+    ch = Chapter(1, "c", "u", ["lorem " * 1000])
+    tr.model = "commandcode/dusunen"
+    tr.last_usage = (14000, 0)  # düşünmesiyle bölüm başına ~14 bin token
+    tr.learn([ch], ok=True)
+    assert tr.ratio["latin"] > 5
+    tr.model = "gemini/iyi"
+    assert tr.ratio["latin"] == 2.0  # diğer modelin oranı ayrı
+    again = _fake_translator()
+    again.load_learned(tmp_path / "paket.json")
+    again.model = "commandcode/dusunen"
+    assert again.ratio["latin"] > 5 and again.budget > 32000 - 1
