@@ -23,6 +23,8 @@ import json
 import math
 import os
 import re
+import subprocess
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -1101,6 +1103,29 @@ def process_chapter(store: MangaStore, slug: str, chapter: dict, models: list[st
     return None
 
 
+def chapter_in_subprocess(store: MangaStore, slug: str, chapter: dict, models: list[str], mode: str = "ocr",
+                          log=print) -> dict | None:
+    """Bölümü ayrı süreçte çevirir: OCR (onnxruntime) belleği bölümden bölüme büyüyordu, günlük iş 14 bölümde 4,8 GB'a
+    çıkıp OOM ile öldü. Süreç bitince bellek geri döner. Pay dolunca BudgetExhausted, çeviri olmazsa RuntimeError."""
+    cmd = [sys.executable, "-m", "novel_epub.manga", "--klasor", str(store.root), "cevir", slug,
+           "--ilk", str(chapter["index"]), "--son", str(chapter["index"]), "--yol", mode, "--model", ", ".join(models)]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError("bölüm 1 saatte bitmedi") from e
+    out = (r.stdout or "") + (r.stderr or "")
+    for line in out.splitlines():
+        if line.startswith("  ") and ("eksik" in line or "OCR" in line):
+            log(line)
+    if "günlük" in out and "doldu" in out and "durdu" in out:
+        raise BudgetExhausted("mangaya ayrılan günlük istek doldu")
+    data = store.load(slug, chapter["index"])
+    if data is None and ("durdu" in out or r.returncode):
+        tail = [ln for ln in out.splitlines() if ln.strip()][-1:] or ["?"]
+        raise RuntimeError(tail[0][:200])
+    return data
+
+
 def daily(store: MangaStore, links: list[str], models: list[str], mode: str = "ocr", log=print, add_fn=None,
           process=None, max_failures: int = 3) -> int:
     """Günlük kendi çevirimiz (kullanıcı onayı 2026-12-02): listedeki seriler öncelik sırasıyla, her seride en küçük
@@ -1108,7 +1133,7 @@ def daily(store: MangaStore, links: list[str], models: list[str], mode: str = "o
     işaretlenir, kalanlar çevrilir. Manga payı (DailyBudget) dolunca ya da modeller art arda yanıt vermeyince durur.
     Döner: çevrilen bölüm sayısı."""
     add_fn = add_fn or add
-    process = process or process_chapter
+    process = process or (lambda st, sl, ch, ms, mode: chapter_in_subprocess(st, sl, ch, ms, mode, log))
     by_id = {(store.meta(s) or {}).get("id"): s for s in store.slugs()}
     done_n, fails = 0, 0
     for link in links:
