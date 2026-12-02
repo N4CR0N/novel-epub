@@ -541,3 +541,16 @@ def test_daily_translates_series_in_order_and_stops_when_the_share_is_used(tmp_p
                     log=logs.append, add_fn=add_fn, process=process)
     assert n == 4 and [c[:2] for c in calls] == [("seri-cc92", 1), ("seri-cc92", 2), ("seri-cc92", 3), ("seri-0a84", 1)]
     assert any("durdu" in m for m in logs)
+
+
+def test_chapter_subprocess_reports_used_up_share_and_failures(tmp_path, monkeypatch):
+    import subprocess
+
+    store = manga.MangaStore(tmp_path)
+    outs = iter(["Günlük manga isteği: 200 / 200\nBölüm 4: durdu (mangaya ayrılan günlük 200 istek doldu)\n",
+                 "Bölüm 4: durdu (Hiçbir model yanıt veremedi)\n"])
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, next(outs), ""))
+    with pytest.raises(manga.BudgetExhausted):
+        manga.chapter_in_subprocess(store, "lorem", {"index": 4}, ["gemini/iyi"])
+    with pytest.raises(RuntimeError, match="yanıt veremedi"):
+        manga.chapter_in_subprocess(store, "lorem", {"index": 4}, ["gemini/iyi"])
