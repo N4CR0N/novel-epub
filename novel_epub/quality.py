@@ -722,11 +722,14 @@ def plain_text(ch: Chapter) -> str:
 
 
 def count_term(text: str, term: str) -> int:
-    """`term`in kelime sınırlarıyla kaç kez geçtiği (str.find ile; uzun metinde regex'ten çok hızlı)."""
+    """`term`in kelime sınırlarıyla kaç kez geçtiği (str.find ile; uzun metinde regex'ten çok hızlı). İngilizce çoğulu da
+    sayılır ("Godfiends"): çoğul geçen bölümler terim düzeltmesinde atlanıyordu."""
     n, pos, L = 0, text.find(term), len(term)
     while pos != -1:
         before = text[pos - 1] if pos else " "
         after = text[pos + L] if pos + L < len(text) else " "
+        if after == "s" and term[-1:].isalpha():
+            after = text[pos + L + 1] if pos + L + 1 < len(text) else " "
         if not (before.isalnum() or before == "_") and not (after.isalnum() or after == "_"):
             n += 1
         pos = text.find(term, pos + L)
