@@ -1287,3 +1287,29 @@ def test_output_ratio_is_learned_per_model_and_kept_between_runs(tmp_path: Path)
     again.load_learned(tmp_path / "paket.json")
     again.model = "commandcode/dusunen"
     assert again.ratio["latin"] > 5 and again.budget > 32000 - 1
+
+
+def test_english_left_in_translation_is_turkified_in_glossary_and_chapters(tmp_path: Path):
+    from novel_epub import pipeline
+    from novel_epub.store import BookStore
+
+    class Tr:
+        model = "sahte"
+
+        def fix_glossary(self, glossary, vocab):
+            return {"Celestial Thearch Myriad Star": "Göksel Thearch Binyıldız"}
+
+        def build_glossary(self, chapters, glossary, cands=None):
+            assert [c["source"] for c in cands] == ["Lord Starquix"]
+            return {"Lord Starquix": "Starquix Efendisi"}
+
+    src = {i: Chapter(i, "c", "u", ["Lord Starquix met the Celestial Thearch Myriad Star near the river."])
+           for i in (1, 2, 3)}
+    out = {i: Chapter(i, "c", "u", ["Lord Starquix'e nehir kıyısında Celestial Thearch Myriad Star ile rastladı."])
+           for i in (1, 2, 3)}
+    glossary = {"Celestial Thearch Myriad Star": "Celestial Thearch Myriad Star"}
+    job = pipeline.Job(pipeline.Options(url="u", translate=True))
+    store = BookStore(tmp_path, Novel(url="u", title="k", source="t"))
+    job._english_left(Tr(), src, out, glossary, store)
+    assert out[1].paragraphs[0] == "Starquix Efendisi'ne nehir kıyısında Göksel Thearch Binyıldız ile rastladı."
+    assert glossary == {"Celestial Thearch Myriad Star": "Göksel Thearch Binyıldız", "Lord Starquix": "Starquix Efendisi"}

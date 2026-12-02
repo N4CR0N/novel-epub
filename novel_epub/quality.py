@@ -245,11 +245,18 @@ def leftover_english(src_text: str, out_text: str, vocab: set[str], kept: set[st
     return found
 
 
+def _ordinary_words_share(key: str, vocab: set[str]) -> float:
+    words = [w.lower() for w in re.findall(r"[A-Za-z]{3,}", key)]
+    return sum(w in vocab or w in COMMON_EN for w in words) / len(words) if words else 0.0
+
+
 def suspicious_glossary(glossary: dict[str, str], vocab: set[str]) -> dict[str, str]:
-    """Karşılığında İngilizce sıradan kelime kalmış sözlük kayıtları ("Feather Fire City", "Abyssal Ana Kan")."""
+    """Karşılığında İngilizce sıradan kelime kalmış sözlük kayıtları ("Feather Fire City", "Abyssal Ana Kan").
+    Aynen bırakılmış kayıt, kelimelerinin yarıdan fazlası kaynakta sıradan kelimeyse ad değil unvandır
+    ("Celestial Thearch Myriad Star"): o da düzeltilir; kişi adı ("Tiger Fussen") aynen kalır."""
     bad = {}
     for k, v in glossary.items():
-        if _is_person_name(k, v):  # kişi adı: aynen kalır
+        if _is_person_name(k, v) and _ordinary_words_share(k, vocab) <= 0.5:  # kişi adı: aynen kalır
             continue
         kw = {w.lower() for w in re.findall(r"[A-Za-z]{3,}", k)}
         left = [w for w in re.findall(r"[A-Za-z]{3,}", v)
@@ -567,6 +574,42 @@ def term_candidates(chapters: list[Chapter], glossary: dict[str, str], limit: in
              and not (" " not in t and lower.get(t.lower(), 0) >= max(2, n // 3))]
     picks.sort(key=lambda t: (-count[t], t))
     return [{"source": t, "count": count[t], "context": ctx.get(t, "")} for t in picks[:limit]]
+
+
+def english_left_terms(source: dict, results: dict, glossary: dict[str, str], vocab: set[str],
+                       min_chapters: int = 3, limit: int = 200) -> list[dict]:
+    """Çeviride kaynaktaki biçimiyle (İngilizce) kalmış unvan/terim öbekleri ("Lord Starquix", "Regis Godfiend",
+    "Fiend Eye"): en az iki kelimelik, kaynakta da aynen geçen, en az bir kelimesi sıradan İngilizce (kaynakta küçük
+    harfle geçer ya da unvan) olan ve sözlükte Türkçe karşılığı olmayan öbekler. Pinyin adlar ("Meng Chuan") girmez.
+    [{"source", "count" (bölüm), "context"}], sıklığa göre."""
+    count: dict[str, int] = {}
+    ctx: dict[str, str] = {}
+    for i, out in results.items():
+        src = source.get(i)
+        if src is None or out is src:
+            continue
+        text, stext = " ".join(out.paragraphs), " ".join(src.paragraphs)
+        for m in set(re.findall(r"\b[A-Z][a-z]+(?:[ -][A-Z][a-z]+){1,3}\b", text)):
+            if m not in stext:
+                continue
+            words = [w.lower() for w in re.findall(r"[A-Za-z]{3,}", m)]
+            if not words or all(w in TR_SAME for w in words):
+                continue
+            if not any(w in vocab or w in TITLE_EN or w in COMMON_EN for w in words):
+                continue  # pinyin ad
+            g = glossary.get(m)
+            if g and g != m:
+                continue  # sözlükte karşılığı var: sözlük denetimi uygular
+            count[m] = count.get(m, 0) + 1
+            if m not in ctx:
+                for para in src.paragraphs:
+                    if m in para:
+                        ctx[m] = para[:200]
+                        break
+    picks = sorted((m for m, n in count.items() if n >= min_chapters), key=lambda m: (-count[m], m))
+    # Kısa öbek uzun öbeğin parçasıysa ve hep onunla geçiyorsa uzunu yeter
+    picks = [m for m in picks if not any(m != o and m in o and count[o] >= count[m] for o in picks)]
+    return [{"source": m, "count": count[m], "context": ctx.get(m, "")} for m in picks[:limit]]
 
 
 GLOSSARY_AUDIT_VERSION = 1  # denetim kuralları/istemi değişince artır (bitmiş kitaplar yeniden denetlenir)

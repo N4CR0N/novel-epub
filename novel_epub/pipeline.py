@@ -279,40 +279,30 @@ class Job:
         if not any(report.values()):
             self.log("Denetim: tüm bölümler sağlam görünüyor ✓")
 
-    def _glossary_audit(self, tr, audit_fn, source: dict, results: dict, glossary: dict, store: BookStore) -> None:
-        """En sık terimleri en iyi modele denetletir, düzeltmeleri sözlüğe ve çevrilmiş bölümlere işler."""
+    def _apply_terms(self, changes: dict, source: dict, results: dict, glossary: dict) -> tuple[dict, dict]:
+        """Terim karşılığı değişikliklerini {kaynak: (eski, yeni, [çeviride geçen yanlış biçimler])} sözlüğe ve terimin
+        kaynağında geçtiği çevrilmiş bölümlere (çekim ekiyle) işler. Döner: (yapılanlar, değişen bölümler)."""
         import dataclasses
         import re
 
         from . import quality
 
-        items = quality.glossary_audit_items(source, results, glossary)
-        if not items:
-            return
-        self.log(f"Sözlük denetimi: en sık {len(items)} terim gözden geçiriliyor ({tr.model})")
-        fixes, remove = audit_fn(items)
-        # Sıradan kelime (kaynakta küçük harfle de geçen tek kelime: "Unfortunately" → "Ne yazık ki") terim değildir:
-        # karşılığını kitap boyunca değiştirmek anlamı bozar ("Ne var ki"); kayıt sözlükten çıkarılır, metne dokunulmaz.
-        vocab = quality.source_vocab([source[i] for i in results if i in source])
-        for k in [k for k in fixes if " " not in k.strip() and k.lower() in vocab]:
-            fixes.pop(k)
-            remove.append(k)
         lang = self.opts.lang
         plain = {i: quality.plain_text(source[i]) for i in results if i in source}
-        done: dict[str, list[str]] = {}
+        done: dict[str, list] = {}
         changed: dict[int, Chapter] = {}
         # Uzun biçimler önce: "Tribün Emin" → "Felaket Yücesi", sonra "Tribün" → "Felaket".
-        for src_term, (new, wrong) in sorted(fixes.items(), key=lambda kv: -len(glossary.get(kv[0], ""))):
-            old = glossary.get(src_term, "")
+        for src_term, (old, new, wrong) in sorted(changes.items(), key=lambda kv: -len(kv[1][0] or "")):
             rx = re.compile(r"(?<![\w])" + re.escape(src_term) + r"(?![\w])")
-            per = {i: quality.count_term(plain[i], src_term) for i in sorted(results) if results[i] is not source[i]}
+            per = {i: quality.count_term(plain[i], src_term) for i in sorted(results)
+                   if i in plain and results[i] is not source[i]}
             idx = [i for i, c in per.items() if c]
             n_src = sum(per[i] for i in idx)
             total = 0
             for form in dict.fromkeys([old, *wrong]):
                 # Yeni karşılığın içinde geçen biçim ("Felaket" → "Felaket Yücesi") ya da kısa/sık kelime metinde
                 # değiştirilmez (yanlış yerleri de bozar); yalnız sözlük güncellenir.
-                if len(form) < 4 or form.lower() in new.lower():
+                if not form or len(form) < 4 or form.lower() in new.lower():
                     continue
                 hits = sum(len(re.findall(r"(?<![\w])" + re.escape(form), " ".join((changed.get(i) or results[i]).paragraphs)))
                            for i in idx)
@@ -334,7 +324,58 @@ class Job:
             for key, val in list(glossary.items()):  # türetilmiş kayıtlar: "Sixth Tribulation": "Altıncı Tribün"
                 if key != src_term and rx.search(key) and old and len(old) >= 4 and old.lower() not in new.lower():
                     glossary[key] = quality.replace_term(val, old, new, lang)[0]
-            done[src_term] = [old, new, total, wrong]
+            done[src_term] = [old, new, total, list(wrong)]
+        return done, changed
+
+    def _english_left(self, tr, source: dict, results: dict, glossary: dict, store: BookStore) -> None:
+        """Sözlükte aynen kalmış unvanlar ve çeviride İngilizce kalmış terim öbekleri: sözlüğe Türkçesi yazılır,
+        çevrilmiş bölümlerde de değiştirilir (Archean Eon Art 600+ bölümlerinde "Lord Starquix", "Celestial
+        Thearch Myriad Star" İngilizce kalıyordu)."""
+        from . import quality
+
+        if self.opts.lang == "en":
+            return
+        vocab = quality.source_vocab([source[i] for i in results if i in source])
+        before = dict(glossary)
+        changes = {}
+        fixed = tr.fix_glossary(glossary, vocab) if hasattr(tr, "fix_glossary") else {}
+        for k, v in fixed.items():
+            if v and v != before.get(k):
+                changes[k] = (before.get(k, ""), v, [])
+        left = quality.english_left_terms(source, results, {**glossary, **{k: c[1] for k, c in changes.items()}}, vocab)
+        if left and hasattr(tr, "build_glossary"):
+            self.log(f"Çeviride İngilizce kalmış {len(left)} terim: " + ", ".join(t["source"] for t in left[:10]))
+            for k, v in tr.build_glossary([], glossary, cands=left).items():
+                if v and v != k and k in {t["source"] for t in left}:
+                    changes[k] = (k, v, [])
+        if not changes:
+            return
+        done, changed = self._apply_terms(changes, source, results, glossary)
+        for i, ch in changed.items():
+            store.save_tr(ch)
+            results[i] = ch
+        store.save_glossary(glossary)
+        self.log(f"İngilizce kalan terimler: {len(done)} terim Türkçeleştirildi ({len(changed)} bölümde): "
+                 + ", ".join(f"{k}→{v[1]} ({v[2]})" for k, v in list(done.items())[:12]))
+
+    def _glossary_audit(self, tr, audit_fn, source: dict, results: dict, glossary: dict, store: BookStore) -> None:
+        """En sık terimleri en iyi modele denetletir, düzeltmeleri sözlüğe ve çevrilmiş bölümlere işler."""
+        from . import quality
+
+        self._english_left(tr, source, results, glossary, store)
+        items = quality.glossary_audit_items(source, results, glossary)
+        if not items:
+            return
+        self.log(f"Sözlük denetimi: en sık {len(items)} terim gözden geçiriliyor ({tr.model})")
+        fixes, remove = audit_fn(items)
+        # Sıradan kelime (kaynakta küçük harfle de geçen tek kelime: "Unfortunately" → "Ne yazık ki") terim değildir:
+        # karşılığını kitap boyunca değiştirmek anlamı bozar ("Ne var ki"); kayıt sözlükten çıkarılır, metne dokunulmaz.
+        vocab = quality.source_vocab([source[i] for i in results if i in source])
+        for k in [k for k in fixes if " " not in k.strip() and k.lower() in vocab]:
+            fixes.pop(k)
+            remove.append(k)
+        done, changed = self._apply_terms({k: (glossary.get(k, ""), new, wrong) for k, (new, wrong) in fixes.items()},
+                                          source, results, glossary)
         for k in remove:
             glossary.pop(k, None)
         for i, ch in changed.items():
@@ -342,7 +383,7 @@ class Job:
             results[i] = ch
         store.save_glossary(glossary)
         store.save_glossary_audit({"version": quality.GLOSSARY_AUDIT_VERSION, "model": tr.model, "fixes": done,
-                                   "removed": remove})
+                                   "removed": remove, "chapters": len(results)})
         if done or remove:
             self.log(f"Sözlük denetimi: {len(done)} terim düzeltildi ({len(changed)} bölümde), {len(remove)} kayıt kaldırıldı: "
                      + ", ".join(f"{k}: {v[0]}→{v[1]} ({v[2]})" for k, v in list(done.items())[:12]))
@@ -512,12 +553,8 @@ class Job:
                     glossary.update(names)
                     store.save_glossary(glossary)
                     self.log(f"Sözlükte çevrilmiş {len(names)} kişi adı geri alındı: {', '.join(list(names)[:8])}")
-                fixed_terms = {} if o.audit_archaic else tr.fix_glossary(glossary, vocab)
-                if fixed_terms:
-                    glossary.update(fixed_terms)
-                    store.save_glossary(glossary)
-                    self.log(f"Sözlükte {len(fixed_terms)} karşılık düzeltildi: "
-                             + ", ".join(f"{k}→{v}" for k, v in list(fixed_terms.items())[:8]))
+                if not o.audit_archaic:  # sözlükte/metinde İngilizce kalmış karşılıklar: sözlük + bölümler düzeltilir
+                    self._english_left(tr, source, results, glossary, store)
                 todo = [i for i, d in sorted(results.items()) if d is not source[i] and d.checked < quality.QUALITY_VERSION]
                 if o.audit_archaic:
                     todo = [i for i in todo if quality.archaic_words(" ".join(results[i].paragraphs))]
@@ -666,7 +703,8 @@ class Job:
         audit_fn = getattr(tr, "audit_glossary", None)
         if audit_fn and o.lang != "en" and not stop_reason and not self.p.notice and glossary and (
                 (o.audit and not o.audit_archaic)
-                or (complete and store.load_glossary_audit().get("version") != GLOSSARY_AUDIT_VERSION)):
+                or (complete and (store.load_glossary_audit().get("version") != GLOSSARY_AUDIT_VERSION
+                                  or len(results) - int(store.load_glossary_audit().get("chapters") or 0) >= 100))):
             self.p.phase = f"sözlük denetleniyor ({tr.model})"
             if not getattr(tr, "audit_ready", lambda: True)():
                 self.log("Sözlük denetimi ertelendi: en iyi modelin kotası dolu, sonraki çalıştırmada yapılacak")
