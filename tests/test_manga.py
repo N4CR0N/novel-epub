@@ -554,3 +554,19 @@ def test_chapter_subprocess_reports_used_up_share_and_failures(tmp_path, monkeyp
         manga.chapter_in_subprocess(store, "lorem", {"index": 4}, ["gemini/iyi"])
     with pytest.raises(RuntimeError, match="yanıt veremedi"):
         manga.chapter_in_subprocess(store, "lorem", {"index": 4}, ["gemini/iyi"])
+
+
+def test_ocr_runs_on_a_scaled_down_copy_of_huge_pages():
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    from novel_epub import manga_clean
+
+    seen = {}
+
+    def engine(img, use_cls=False):
+        seen["shape"] = img.shape
+        return [[[[90, 45], [180, 45], [180, 90], [90, 90]], "LOREM", 0.95]], None
+
+    lines = manga_clean.ocr_lines(np.zeros((3600, 2400, 3), np.uint8), engine)
+    assert max(seen["shape"][:2]) == 1800
+    assert (lines[0]["x0"], lines[0]["y1"]) == (180, 180)  # özgün boya geri ölçeklendi
