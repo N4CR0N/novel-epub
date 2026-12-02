@@ -576,6 +576,24 @@ def term_candidates(chapters: list[Chapter], glossary: dict[str, str], limit: in
     return [{"source": t, "count": count[t], "context": ctx.get(t, "")} for t in picks[:limit]]
 
 
+_PINYIN = re.compile(r"(?:zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])?(?:iang|iong|uang|ang|eng|ing|ong|uai|uan|ian|iao|ai|ei|ao|ou"
+                     r"|an|en|er|ia|ie|in|iu|ua|ue|ui|un|uo|a|e|i|o|u|v)")
+
+
+def is_pinyin(word: str) -> bool:
+    """Kelime pinyin hecelerine bölünebiliyor mu (Meng, Chuan, Qiyue, Dajiang, Xingwu): Çince ad, çevrilmez."""
+    w = word.lower()
+    if w in ("ah", "a"):  # "Ah Chuan" gibi hitap öneki
+        return True
+    ok = [True] + [False] * len(w)
+    for i in range(len(w)):
+        if ok[i]:
+            for j in range(i + 1, min(len(w), i + 6) + 1):
+                if not ok[j] and _PINYIN.fullmatch(w, i, j):
+                    ok[j] = True
+    return bool(w) and ok[len(w)]
+
+
 def english_left_terms(source: dict, results: dict, glossary: dict[str, str], vocab: set[str],
                        min_chapters: int = 3, limit: int = 200) -> list[dict]:
     """Çeviride kaynaktaki biçimiyle (İngilizce) kalmış unvan/terim öbekleri ("Lord Starquix", "Regis Godfiend",
@@ -593,8 +611,8 @@ def english_left_terms(source: dict, results: dict, glossary: dict[str, str], vo
             if m not in stext:
                 continue
             words = [w.lower() for w in re.findall(r"[A-Za-z]{3,}", m)]
-            if not words or all(w in TR_SAME for w in words):
-                continue
+            if not words or all(w in TR_SAME for w in words) or all(is_pinyin(w) for w in re.findall(r"[A-Za-z]+", m)):
+                continue  # Çince ad ("Meng Chuan", "Yin-Yang"): aynen kalır
             if not any(w in vocab or w in TITLE_EN or w in COMMON_EN for w in words):
                 continue  # pinyin ad
             g = glossary.get(m)
