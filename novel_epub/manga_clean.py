@@ -9,6 +9,8 @@ Balonsuz yazıda (ses efekti, çizim üstü) yazı rengine yakın pikseller sili
 """
 from __future__ import annotations
 
+import re
+
 import numpy as np
 
 KINDS = ("balon", "dusunce", "anlatim", "bagirma", "efekt", "yazi", "el", "kredi")
@@ -730,6 +732,9 @@ def ocr_blocks(img: np.ndarray, cands: list[dict], lines: list[dict] | None = No
         groups.setdefault(find(i), []).append(ln)
     blocks = []
     for ci, lns in by_cand.items():
+        text = _join_lines(lns)
+        if sum(ch.isalpha() for ch in text) < 2 and not re.search(r"[!?]", text):
+            continue  # tek harf (çizimden okunmuş "D" gibi): dizilirse balonda anlamsız harf kalıyordu
         blocks.append((lns, ci))
     for lns in groups.values():
         text = _join_lines(lns)
