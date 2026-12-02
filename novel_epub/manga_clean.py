@@ -108,6 +108,19 @@ def inscribed_rect(inside: np.ndarray, rect: tuple[int, int, int, int], need: fl
     return best
 
 
+class _Cand(dict):
+    """Balon adayı. Yazı ("text") ve Türkçenin alanı ("shape") maskeleri istenince bölgenin ortak dizilerinden hesaplanır:
+    hepsi önceden ayrı ayrı tutulunca yüzlerce kümeli karanlık sayfada tek sayfa 2 GB'ı aşıyordu (Berserk)."""
+
+    def __missing__(self, key):
+        r, g = self["_region"], self["_g"]
+        if key == "text":
+            return (r["ql"] == g) & r["text_all"]
+        if key == "shape":
+            return r["shape"] & ~(r["all"] & (r["ql"] != g))  # öteki kümeler Türkçenin alanından çıkar
+        raise KeyError(key)
+
+
 def page_bubbles(img: np.ndarray) -> list[dict]:
     """Sayfadaki açık renkli balon/kutu adayları (modelden bağımsız): içi açık renkli, kapalı bir bölge ve içinde yazıya
     benzeyen "delikler" (çok sayıda küçük parça; tek büyük parça çizimdir). Model kutusu kayık geldiğinde öğeyi en
@@ -174,7 +187,7 @@ def _zone_bubbles(img: np.ndarray, zone: np.ndarray, H: int, W: int, boxy: bool 
         shape = (cv2.morphologyEx(shape, cv2.MORPH_CLOSE, np.ones((kk, kk), np.uint8)) > 0) | inside
         shape &= ~art_d
         bg = np.median(img[y:y + h, x:x + w][sub].reshape(-1, 3).astype(np.float32), axis=0)
-        clusters = []
+        clusters = []  # (küme no, yazı kutusu) — küme maskeleri saklanmaz (bellek), gerektiğinde _Cand hesaplar
         comp_cluster = {}  # yazı benzeri delik → küme
         for k in idx:
             if textlike[k]:
@@ -182,9 +195,11 @@ def _zone_bubbles(img: np.ndarray, zone: np.ndarray, H: int, W: int, boxy: bool 
                 comp_cluster.setdefault(int(ql[hy + hh // 2, hx + hw // 2]), []).append(k)
         for g in range(1, q):
             gx, gy, gw, gh, _ga = qs[g]
-            cl = (ql == g) & text_all
             comps = comp_cluster.get(g, [])
-            if cl.sum() < 20 or gh < glyph * 0.8 or len(comps) < 3:
+            if gh < glyph * 0.8 or len(comps) < 3:
+                continue
+            cl = (ql[gy:gy + gh, gx:gx + gw] == g) & text_all[gy:gy + gh, gx:gx + gw]
+            if cl.sum() < 20:
                 continue
             # yazıya benziyor mu: harflerin boyu birbirine yakın, küme seyrek değil/dolu değil, en az iki harf genişliğinde
             hts = hs[comps, 3].astype(np.float32)
@@ -193,21 +208,18 @@ def _zone_bubbles(img: np.ndarray, zone: np.ndarray, H: int, W: int, boxy: bool 
             dens = cl.sum() / max(1, gw * gh)
             if even < 0.6 or not 0.06 <= dens <= 0.65 or gw < 2 * mh:
                 continue
-            clusters.append((g, cl))
+            ys, xs = np.nonzero(cl)
+            clusters.append((g, (x + gx + xs.min(), y + gy + ys.min(), x + gx + xs.max() + 1, y + gy + ys.max() + 1)))
         if not clusters:
             continue
         ratio = text_all.sum() / max(1, inside.sum())
         if not 0.005 <= ratio <= 0.5:
             continue
-        for g, cl in clusters:
-            ys, xs = np.nonzero(cl)
-            tb = (x + xs.min(), y + ys.min(), x + xs.max() + 1, y + ys.max() + 1)
-            others = np.zeros_like(cl)
-            for g2, cl2 in clusters:
-                if g2 != g:
-                    others |= ql == g2
-            out.append({"bbox": (x, y, x + w, y + h), "text_bbox": tb, "inside": inside, "text": cl,
-                        "shape": shape & ~others, "bg": bg, "glyph": glyph})
+        region = {"ql": ql, "text_all": text_all, "shape": shape,
+                  "all": np.isin(ql, [g for g, _ in clusters])}
+        for g, tb in clusters:
+            out.append(_Cand({"bbox": (x, y, x + w, y + h), "text_bbox": tb, "inside": inside, "bg": bg,
+                              "glyph": glyph, "_g": g, "_region": region}))
     return out
 
 
