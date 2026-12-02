@@ -694,7 +694,14 @@ def ocr_blocks(img: np.ndarray, cands: list[dict], lines: list[dict] | None = No
         hits = [i for i, c in enumerate(cands)
                 if c["bbox"][0] <= cx <= c["bbox"][2] and c["bbox"][1] <= cy <= c["bbox"][3]]
         if hits:
-            best = min(hits, key=lambda i: (cands[i]["bbox"][2] - cands[i]["bbox"][0]) * (cands[i]["bbox"][3] - cands[i]["bbox"][1]))
+            # Bir balonda (ya da bitişik iki balonda) birden çok yazı kümesi olabilir: satır, kendi kümesine (yazı
+            # kutusu içinde ya da en yakın) gider; yoksa ikinci küme hiç silinmeden İngilizce kalıyordu.
+            def dist(i):
+                x0, y0, x1, y1 = cands[i]["text_bbox"]
+                return max(x0 - cx, 0, cx - x1) + max(y0 - cy, 0, cy - y1)
+
+            best = min(hits, key=lambda i: (dist(i), (cands[i]["bbox"][2] - cands[i]["bbox"][0]) *
+                                            (cands[i]["bbox"][3] - cands[i]["bbox"][1])))
             by_cand.setdefault(best, []).append(ln)
         else:
             rest.append(ln)

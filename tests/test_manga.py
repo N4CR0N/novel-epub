@@ -502,3 +502,16 @@ def test_ocr_lines_join_inside_bubbles_and_cluster_free_text():
     assert set(texts) == {"LOREM IPSUM", "DOLOR SIT AMET"}  # bölünmüş kelime birleşti, sayfa no atıldı
     assert texts["LOREM IPSUM"]["cand"] is not None and texts["DOLOR SIT AMET"]["cand"] is None
     assert texts["DOLOR SIT AMET"]["lines"] == 2
+
+
+def test_ocr_never_hides_a_wordless_story_page_and_keeps_capitals():
+    blocks = [[], [{"text": "LOREM IPSUM", "bbox": (10, 10, 90, 40), "conf": 0.9, "lines": 1, "cand": None}]]
+
+    def complete(model, messages, **kw):
+        return _reply({"items": [{"id": "s2-1", "tr": "Selam", "kind": "anlatim"}], "skip_pages": [1, 2]})
+
+    pages, _ = manga.translate_ocr(blocks, [[], []], [b"x", b"y"], [(100, 100)] * 2, "Lorem", {},
+                                   {"summary": "", "characters": [], "address": []}, [], "", ["gemini/iyi"],
+                                   complete=complete, log=lambda *a: None)
+    assert not pages[0]["skip"] and not pages[1]["skip"]  # künyesi olmayan sayfa gizlenmez
+    assert pages[1]["items"][0]["caps"] is True
