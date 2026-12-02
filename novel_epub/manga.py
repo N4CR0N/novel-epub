@@ -1101,6 +1101,57 @@ def process_chapter(store: MangaStore, slug: str, chapter: dict, models: list[st
     return None
 
 
+def daily(store: MangaStore, links: list[str], models: list[str], mode: str = "ocr", log=print, add_fn=None,
+          process=None, max_failures: int = 3) -> int:
+    """Günlük kendi çevirimiz (kullanıcı onayı 2026-12-02): listedeki seriler öncelik sırasıyla, her seride en küçük
+    çevrilmemiş bölümden başlayarak çevrilir (seri hafızası sırayla dolsun). Hazır Türkçesi olan bölümler önce ağsız
+    işaretlenir, kalanlar çevrilir. Manga payı (DailyBudget) dolunca ya da modeller art arda yanıt vermeyince durur.
+    Döner: çevrilen bölüm sayısı."""
+    add_fn = add_fn or add
+    process = process or process_chapter
+    by_id = {(store.meta(s) or {}).get("id"): s for s in store.slugs()}
+    done_n, fails = 0, 0
+    for link in links:
+        mid = manga_id(link)
+        slug = by_id.get(mid)
+        if not slug:
+            try:
+                slug = add_fn(store, link)
+            except Exception as e:  # noqa: BLE001 — bir seri eklenemezse sıradakine geç
+                log(f"{link}: eklenemedi ({type(e).__name__})")
+                continue
+            by_id[mid] = slug
+            log(f"{slug}: eklendi")
+            try:
+                mark_turkish(store, slug)
+            except Exception:  # noqa: BLE001
+                pass
+        meta = store.meta(slug) or {}
+        done = store.translated(slug)
+        for ch in sorted(meta.get("chapters") or [], key=lambda c: c["index"]):
+            if ch["index"] in done:
+                continue
+            t0 = time.time()
+            try:
+                data = process(store, slug, ch, models, mode=mode)
+            except BudgetExhausted as e:
+                log(f"{slug} {ch['number']}: durdu ({e})")
+                return done_n
+            except RuntimeError as e:
+                fails += 1
+                log(f"{slug} {ch['number']}: çevrilemedi ({str(e)[:160]})")
+                if fails >= max_failures:
+                    log("art arda yanıt alınamadı; bugünlük duruldu")
+                    return done_n
+                break  # bu seri yarın kaldığı yerden
+            fails = 0
+            if data:
+                done_n += 1
+                n = sum(len(p.get("items") or []) for p in data["pages"])
+                log(f"{slug} {ch['number']}: {len(data['pages'])} sayfa, {n} yazı ({time.time() - t0:.0f} sn)")
+    return done_n
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m novel_epub.manga", description="Manga ekleme ve çevirme")
     ap.add_argument("--klasor", default="kutuphane-manga")
@@ -1110,6 +1161,10 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("populer", help="MangaDex'te en çok takip edilen ve İngilizce bölümü olanlar")
     e = sub.add_parser("ekle", help="mangayı ekler ya da bölüm listesini yeniler")
     e.add_argument("link")
+    g = sub.add_parser("gunluk", help="listedeki serilerin çevrilmemiş bölümlerini sırayla, günlük payla çevirir")
+    g.add_argument("liste", help="her satırda bir MangaDex bağlantısı (öncelik sırasıyla)")
+    g.add_argument("--model", default=DEFAULT_MODELS)
+    g.add_argument("--yol", choices=("isaret", "ocr"), default=os.environ.get("NOVEL_EPUB_MANGA_PATH", "ocr"))
     c = sub.add_parser("cevir", help="çevrilmemiş bölümleri çevirir")
     c.add_argument("slug")
     c.add_argument("--ilk", type=int, default=1)
@@ -1156,6 +1211,11 @@ def main(argv: list[str] | None = None) -> None:
         models = [m.strip() for m in a.denetim_model.split(",") if m.strip()]
         ratio = a.en_az_oran if a.en_az_oran is not None else (0.8 if a.tamamlanan else 0.0)
         import_turkish(store, a.en_cok, a.en_az_bolum, models, status="completed" if a.tamamlanan else "", min_ratio=ratio)
+    elif a.cmd == "gunluk":
+        links = [ln.strip() for ln in Path(a.liste).read_text(encoding="utf-8").splitlines()
+                 if ln.strip() and not ln.lstrip().startswith("#")]
+        n = daily(store, links, [m.strip() for m in a.model.split(",") if m.strip()], a.yol)
+        print(f"Bugün çevrilen manga bölümü: {n}" + (f" (istek {BUDGET.used()} / {BUDGET.limit})" if BUDGET else ""))
     elif a.cmd == "yeniden-diz":
         for idx in sorted(store.translated(a.slug)):
             if idx < a.ilk or (a.son and idx > a.son):
