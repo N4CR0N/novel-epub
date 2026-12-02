@@ -515,3 +515,29 @@ def test_ocr_never_hides_a_wordless_story_page_and_keeps_capitals():
                                    complete=complete, log=lambda *a: None)
     assert not pages[0]["skip"] and not pages[1]["skip"]  # künyesi olmayan sayfa gizlenmez
     assert pages[1]["items"][0]["caps"] is True
+
+
+def test_daily_translates_series_in_order_and_stops_when_the_share_is_used(tmp_path):
+    store = manga.MangaStore(tmp_path)
+    ids = ["801513ba-a712-498c-8f57-cae55b38cc92", "319df2e2-e6a6-4e3a-a31c-68539c140a84"]
+
+    def add_fn(st, link):
+        slug = "seri-" + link[-4:]
+        (tmp_path / slug).mkdir()
+        st.save_meta(slug, {"id": manga.manga_id(link), "title": slug,
+                            "chapters": [{"index": i, "number": str(i), "id": f"c{i}"} for i in (1, 2, 3)]})
+        return slug
+
+    calls = []
+
+    def process(st, slug, ch, models, mode):
+        if len(calls) == 4:
+            raise manga.BudgetExhausted("pay doldu")
+        calls.append((slug, ch["index"], mode))
+        return {"pages": [{"items": [{}]}]}
+
+    logs = []
+    n = manga.daily(store, [f"https://mangadex.org/title/{i}" for i in ids], ["gemini/iyi"], "ocr",
+                    log=logs.append, add_fn=add_fn, process=process)
+    assert n == 4 and [c[:2] for c in calls] == [("seri-cc92", 1), ("seri-cc92", 2), ("seri-cc92", 3), ("seri-0a84", 1)]
+    assert any("durdu" in m for m in logs)
