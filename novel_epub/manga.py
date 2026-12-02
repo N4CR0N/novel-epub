@@ -841,6 +841,13 @@ def translate_ocr(blocks: list[list[dict]], cands: list[list[dict]], thumbs: lis
     return pages, {"model": model, "terms": terms, "memory": mem, "address": data.get("address") or []}
 
 
+def _light(cands: list[dict]) -> list[dict]:
+    """Adayların yalnız kutuları: maskeler (balon/yazı/şekil) sayfa başına yüzlerce MB tutabiliyor (karanlık Berserk
+    sayfasında 330 aday ~750 MB); bölümün bütün sayfaları için tutulunca süreç 5,5 GB'a çıkıp OOM ile öldü. Dizgi
+    (process_page) adayları sayfa sayfa yeniden hesaplar."""
+    return [{"bbox": c["bbox"], "text_bbox": c["text_bbox"]} for c in cands]
+
+
 def translate_chapter(store: MangaStore, slug: str, chapter: dict, models: list[str], complete=None, fetch=None,
                       log=print, get=None, mode: str = "isaret") -> dict:
     """Bölümü çevirir. mode "isaret": yazı alanları numaralı çerçevelerle işaretlenir, model görselden okuyup çevirir;
@@ -875,7 +882,7 @@ def translate_chapter(store: MangaStore, slug: str, chapter: dict, models: list[
                 im = mc.decode(full)
                 c = mc.page_bubbles(im)
                 blocks.append(mc.ocr_blocks(im, c))
-                cands.append(c)
+                cands.append(_light(c))
                 thumbs.append(mc.thumb(im))
                 sizes.append((im.shape[1], im.shape[0]))
                 del im
@@ -892,7 +899,7 @@ def translate_chapter(store: MangaStore, slug: str, chapter: dict, models: list[
                 im = mc.decode(full)
                 c = mc.page_bubbles(im)
                 marked.append((mc.annotate(im, c), "image/jpeg"))
-                cands.append(c)
+                cands.append(_light(c))
                 sizes.append((im.shape[1], im.shape[0]))
                 del im
             prepared = (marked, cands, sizes)
