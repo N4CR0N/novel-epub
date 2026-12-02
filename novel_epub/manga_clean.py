@@ -641,6 +641,7 @@ def thumb(img: np.ndarray, max_side: int = 768, quality: int = 60) -> bytes:
 
 
 _OCR = None
+OCR_MAX_SIDE = 1800
 
 
 def ocr_available() -> bool:
@@ -661,10 +662,17 @@ def ocr_lines(img: np.ndarray, engine=None) -> list[dict]:
 
             _OCR = RapidOCR()
         engine = _OCR
+    # Büyük sayfa (2000×3000 renkli tarama) onnxruntime'da GB'larca bellek tutuyordu (günlük iş OOM ile öldü):
+    # OCR küçültülmüş kopyada yapılır, kutular özgün boya geri ölçeklenir.
+    k = min(1.0, OCR_MAX_SIDE / max(img.shape[:2]))
+    if k < 1.0:
+        import cv2
+
+        img = cv2.resize(img, (int(img.shape[1] * k), int(img.shape[0] * k)), interpolation=cv2.INTER_AREA)
     res, _ = engine(img, use_cls=False)
     out = []
     for box, text, conf in res or []:
-        b = np.asarray(box, float)
+        b = np.asarray(box, float) / k
         t = str(text).strip()
         if t and float(conf) >= 0.5:
             out.append({"x0": b[:, 0].min(), "y0": b[:, 1].min(), "x1": b[:, 0].max(), "y1": b[:, 1].max(), "t": t,
