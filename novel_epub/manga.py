@@ -1118,7 +1118,7 @@ def main(argv: list[str] | None = None) -> None:
     c.add_argument("--model", default=os.environ.get("NOVEL_EPUB_MANGA_MODELS", DEFAULT_MODELS))
     c.add_argument("--makine", action="store_true", help="hazır Türkçe bölümü kullanma, hep İngilizcesinden çevir")
     c.add_argument("--yeniden", action="store_true", help="çevrilmiş bölümleri de baştan çevir")
-    c.add_argument("--yol", choices=("isaret", "ocr"), default=os.environ.get("NOVEL_EPUB_MANGA_PATH", "isaret"),
+    c.add_argument("--yol", choices=("isaret", "ocr"), default=os.environ.get("NOVEL_EPUB_MANGA_PATH", "ocr"),
                    help="isaret: model işaretli görselden okur; ocr: yerel OCR okur, model metni çevirir (tek istek)")
     sub.add_parser("guncelle", help="bütün mangaların bölüm listesini yeniler, yeni hazır Türkçe bölümleri işaretler")
     t = sub.add_parser("turkce", help="en popüler, hazır Türkçesi olan mangaları ekler (yapay zekâ çevirisi yok)")
