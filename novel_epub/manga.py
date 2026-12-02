@@ -415,13 +415,15 @@ Sayfalardaki yazılar OCR ile okundu; aşağıda her biri "s<sayfa>-<no>" kimli�
 listelendi. Köşeli parantezde yeri: "balon" = konuşma balonu ya da kutu içinde, "serbest" = çizim ya da desenli zemin
 üstünde. Sayfaların küçük görselleri ekte: kimin kime konuştuğunu, sahneyi ve tonu görsellerden anla, metni listeden al.
 OCR bazen harf karıştırır ya da kelimeyi böler: bağlamdan ve görselden düzelterek çevir.
-Her kimlik için "items" listesine: "id", "tr", "kind":
+Her kimliği ayrı çevir: iki kimliğin metnini birleştirme, hiçbir yazıyı boş bırakma (cümle iki balona bölünmüşse her
+balona kendi parçasını yaz). Her kimlik için "items" listesine: "id", "tr", "kind":
 - "tr": Türkçesi: doğal, çağdaş, gündelik konuşma dili; balona sığsın diye özgün metinden belirgin uzun olmasın;
   karakterin konuşma tarzını koru. Anlatımda "-maktadır" kullanma; eski/ağdalı kelime kullanma.
 - "kind": "balon" (konuşma), "dusunce", "anlatim" (anlatım kutusu), "bagirma", "yazi" (tabela/ekran/kâğıt),
   "el" (el yazısı), "efekt" (ses efekti: "tr" boş), "kredi" (çeviri grubunun künyesi, bağış/Discord/site reklamı;
   bölüm başlığı kredi değildir: "tr" boş), "cop" (sayfa numarası, filigran, anlamsız OCR okuması: "tr" boş).
-Hikâyesi olmayan (yalnız künye/reklam/bağış) sayfaların numaralarını "skip_pages" listesine yaz.
+Yalnız çeviri grubunun künyesi/reklamı/bağış çağrısından oluşan sayfaların numaralarını "skip_pages" listesine yaz
+(yazısız çizim sayfası hikâyenin parçasıdır, atlanmaz).
 {style}Adları ve terimleri sözlükle tutarlı çevir; yeni karakter, yer ya da teknik ad çıkarsa "terms" listesine ekle.
 Sözlük: {glossary}
 Sen/siz: aşağıdaki hitap tablosuna uy (bir kez belirlenen hitap değişmez); yeni bir ilişkide hitap belirlersen
@@ -783,12 +785,14 @@ def translate_ocr(blocks: list[list[dict]], cands: list[list[dict]], thumbs: lis
         context=json.dumps(context[-6:], ensure_ascii=False))
     data, model = _ask(_image_parts(prompt, [(t, "image/jpeg") for t in thumbs]), models, complete, log,
                        max_tokens=24000)
+    skip_asked: set[int] = set()
     for n in data.get("skip_pages") or []:
         try:
             if 1 <= int(n) <= len(pages):
-                pages[int(n) - 1]["skip"] = True
+                skip_asked.add(int(n) - 1)
         except (TypeError, ValueError):
             pass
+    credit_pages: set[int] = set()
     got: set[str] = set()
     for it in data.get("items") or []:
         bid = str((it or {}).get("id") or "") if isinstance(it, dict) else ""
@@ -798,6 +802,8 @@ def translate_ocr(blocks: list[list[dict]], cands: list[list[dict]], thumbs: lis
         p, b = ids[bid]
         kind = str(it.get("kind") or "balon")[:10]
         tr = str(it.get("tr") or "").strip()
+        if kind == "kredi":
+            credit_pages.add(p)
         if kind in ("cop", "efekt") or (kind != "kredi" and not tr):
             continue
         kind = kind if kind in KINDS else "balon"
@@ -808,10 +814,15 @@ def translate_ocr(blocks: list[list[dict]], cands: list[list[dict]], thumbs: lis
         o = {"box": [int(y0 * 1000 / H), int(x0 * 1000 / W), int(y1 * 1000 / H), int(x1 * 1000 / W)],
              "text": b["text"][:400], "tr": "" if kind == "kredi" else tr[:500], "kind": kind, "angle": 0.0,
              "ocr": True, "lines": b["lines"]}
+        letters = [ch for ch in b["text"] if ch.isalpha()]
+        if letters and sum(ch.isupper() for ch in letters) >= 0.8 * len(letters):
+            o["caps"] = True  # özgün yazı büyük harfli: Türkçesi de öyle dizilir
         if b["cand"] is not None:
             o["mark_box"] = [round(y0 * 100 / H, 3), round(x0 * 100 / W, 3), round((y1 - y0) * 100 / H, 3),
                              round((x1 - x0) * 100 / W, 3)]
         pages[p]["items"].append(o)
+    for p in skip_asked & credit_pages:  # yalnız künye/reklam sayfası gizlenir; yazısız çizim sayfası asla
+        pages[p]["skip"] = True
     terms = {str(t.get("src")): str(t.get("tr")) for t in data.get("terms") or []
              if isinstance(t, dict) and t.get("src") and t.get("tr")}
     missing = sorted({p for bid, (p, _) in ids.items() if bid not in got}
