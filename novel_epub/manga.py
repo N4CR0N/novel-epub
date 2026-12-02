@@ -841,6 +841,20 @@ def translate_ocr(blocks: list[list[dict]], cands: list[list[dict]], thumbs: lis
     return pages, {"model": model, "terms": terms, "memory": mem, "address": data.get("address") or []}
 
 
+def _trim() -> None:
+    """Sayfa sonrası serbest belleği işletim sistemine geri ver: görüntü işleme binlerce orta boy dizi açıp kapatıyor,
+    glibc bunları süreçte tutunca RSS sayfadan sayfaya büyüyordu."""
+    import gc
+
+    gc.collect()
+    try:
+        import ctypes
+
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
 def _light(cands: list[dict]) -> list[dict]:
     """Adayların yalnız kutuları: maskeler (balon/yazı/şekil) sayfa başına yüzlerce MB tutabiliyor (karanlık Berserk
     sayfasında 330 aday ~750 MB); bölümün bütün sayfaları için tutulunca süreç 5,5 GB'a çıkıp OOM ile öldü. Dizgi
@@ -885,7 +899,8 @@ def translate_chapter(store: MangaStore, slug: str, chapter: dict, models: list[
                 cands.append(_light(c))
                 thumbs.append(mc.thumb(im))
                 sizes.append((im.shape[1], im.shape[0]))
-                del im
+                del im, c
+                _trim()
             ocr = (blocks, cands, thumbs, sizes)
         except Exception as e:  # noqa: BLE001 — OCR olmadı: işaretli yol
             log(f"  OCR yapılamadı ({type(e).__name__}); işaretli yoldan çevriliyor")
@@ -901,7 +916,8 @@ def translate_chapter(store: MangaStore, slug: str, chapter: dict, models: list[
                 marked.append((mc.annotate(im, c), "image/jpeg"))
                 cands.append(_light(c))
                 sizes.append((im.shape[1], im.shape[0]))
-                del im
+                del im, c
+                _trim()
             prepared = (marked, cands, sizes)
         except Exception as e:  # görsel çözülemedi: eski yol (model yerleri kendisi bulur)
             log(f"  işaretleme yapılamadı ({type(e).__name__}); işaretsiz çevriliyor")
@@ -954,6 +970,7 @@ def translate_chapter(store: MangaStore, slug: str, chapter: dict, models: list[
             except Exception:
                 full = images[pno][0] if images[pno] else None
         laid = _layout(page, full, patch_dir, pno, log)
+        _trim()
         out_pages.append({"file": links["files"][pno], **laid})
     data = {"index": chapter["index"], "number": chapter["number"], "chapter_id": chapter["id"], "v": 2,
             "title": chapter.get("title") or "", "pages": out_pages, "model": model, "t": int(time.time()),
