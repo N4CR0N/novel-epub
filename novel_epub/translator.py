@@ -1142,14 +1142,18 @@ class Translator:
             remove += [r for r in data.get("remove") or [] if r in known and r not in fixes]
         return fixes, remove
 
-    def build_glossary(self, chapters: list[Chapter], glossary: dict[str, str], size: int = 200) -> dict[str, str]:
+    def build_glossary(self, chapters: list[Chapter], glossary: dict[str, str], size: int = 200,
+                       cands: list[dict] | None = None) -> dict[str, str]:
         """Kitap başında toplu sözlük: kitabın tamamından aday adları/terimleri çıkarıp (CJK kaynakta ilk bölümlerden)
-        zincirdeki en iyi modelle tek seferde çevirir. Yeni kayıtları döndürür (mevcutlara dokunmaz)."""
+        zincirdeki en iyi modelle tek seferde çevirir. Yeni kayıtları döndürür (mevcutlara dokunmaz). `cands` verilirse
+        yalnız onlar çevrilir (çeviride İngilizce kalmış terimler; aynen kalmış sözlük kaydı da yenilenebilir)."""
         from . import quality
 
         sample = " ".join(" ".join(c.paragraphs[:5]) for c in chapters[:5])
         schema = {"type": "object", "properties": {"new_terms": _TERMS_SCHEMA}, "required": ["new_terms"]}
-        if CJK_RE.search(sample):
+        if cands is not None:
+            glossary = {k: v for k, v in glossary.items() if k not in {c["source"] for c in cands}}
+        if cands is None and CJK_RE.search(sample):
             text, n = [], 0
             for c in chapters:
                 t = "\n".join(c.paragraphs)
@@ -1160,7 +1164,7 @@ class Translator:
             payloads = [{"glossary": dict(list(glossary.items())[:300]), "text": "\n\n".join(text)}]
             self.log(f"Toplu sözlük: ilk {len(text)} bölümden adlar/terimler çıkarılıyor ({self.models[0] if self.models else self.model})")
         else:
-            cands = quality.term_candidates(chapters, glossary)
+            cands = quality.term_candidates(chapters, glossary) if cands is None else cands
             if not cands:
                 return {}
             self.log(f"Toplu sözlük: kitabın tamamından {len(cands)} aday ad/terim çevriliyor "

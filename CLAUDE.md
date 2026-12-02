@@ -13,7 +13,7 @@ Depo herkese açık (MIT lisansı): gizli bilgi, kişisel bilgi, sunucu adresi a
 - `gelistir.bat` (Windows): .venv kurar, uygulamayı **kaynak koddan** pencerede açar. Kod değişince pencereyi kapat-aç.
 - Elle: `python -m venv .venv && .venv\Scripts\pip install -r requirements.txt pywebview pytest`, sonra
   `.venv\Scripts\python uygulama.py` (pencere) ya da `python -m novel_epub` (tarayıcıda, 127.0.0.1:5000).
-- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 192 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
+- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 195 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
 - Veri klasörü: exe/kaynak klasöründe `kutuphane/` varsa orası; yoksa `Belgeler\Novel EPUB` (eski sürüm) varsa o, yoksa
   `Belgeler\WebNovel Downloader & Translator` (`NOVEL_EPUB_HOME` ile değişir).
   İçinde: `kutuphane/<kaynak>-<kitap>/` (ham/, ceviri[-dil]/, ceviri_eski/, sozluk[-dil].json, hafiza[-dil].json,
@@ -94,7 +94,7 @@ tetiklemez: `gh workflow run windows-uygulama.yml --ref <dal>` (sürüm yalnız 
   `Translator.audit_glossary` (GLOSSARY_AUDIT_PROMPT, 50'şerli) yanlış/yarım/tutarsız karşılıkları ve çeviride geçen yanlış
   biçimleri ("Detsizlik") döndürür; `Job._glossary_audit` sözlüğü (türetilmiş kayıtlar dahil) ve terimin kaynağında geçtiği
   bölümleri `quality.replace_term` (Türkçe ek uyumu `tr_harmonize`: Tribün'ün → Felaket'in) ile düzeltir; biçim metinde
-  kaynaktan çok sıksa (>2×+5) ya da yeni karşılığın içindeyse metne dokunmaz. Yapılanlar işaret dosyasına yazılır. Zincirin başındaki sağlayıcı (ör. Gemini) tükenip yedek sağlayıcıya (OpenRouter) düşülmüşse denetim ertelenir (`Translator.audit_ready`).
+  kaynaktan çok sıksa (>2×+5) ya da yeni karşılığın içindeyse metne dokunmaz. Yapılanlar işaret dosyasına yazılır (`chapters`: o anki bölüm sayısı; süren kitapta 100+ yeni bölüm çevrilince denetim yeniden yapılır — Archean Eon Art 600+ bölümlerinde terimler kayıyordu). Denetimden önce `Job._english_left`: aynen bırakılmış ama kelimelerinin yarıdan fazlası kaynakta sıradan kelime olan kayıt ad değil unvandır (`suspicious_glossary`, "Celestial Thearch Myriad Star") ve çeviride İngilizce kalmış unvan/terim öbekleri (`quality.english_left_terms`: 2+ kelime, kaynakta aynen, en az bir kelimesi sıradan İngilizce/unvan, pinyin adlar hariç; "Lord Starquix") `build_glossary(cands=…)` ile Türkçeleştirilir ve `Job._apply_terms` ile bölümlerde çekim ekiyle değiştirilir ("--denetle"de de). Zincirin başındaki sağlayıcı (ör. Gemini) tükenip yedek sağlayıcıya (OpenRouter) düşülmüşse denetim ertelenir (`Translator.audit_ready`).
 - `pipeline.py` iş akışı (`Options`, `Job`): indir/oku → denetle → çevir (+redaksiyon, eski çevirileri de redakte
   eder) → EPUB. Çeviri sonrası denetim `REVIEW_EVERY` (10) bölüm birikince tek seferde (2026-12-01: paket başına denetim isteklerin ~%40'ıydı); paket bütçesi, çıktı oranı ve düşünme payı model başına (`Translator.budget`/`ratio`/`thought_tokens` özellikleri; `paket-ogrenme.json` veri klasöründe, çalıştırmalar arası korunur): DeepSeek düşünmesiyle bölüm başına ~14 bin token yazıyor, ortak oranla 2–3 bölüm konup 32 bin tavanında kesiliyordu (853 isteğin 99'u). Başta eski çevirilerde yarım kalmış paragraf denetimi, sonda başarısız bölümler için bir tur daha.
   Kota bitince kısmi EPUB; olmayan bölüm "[Çevrilemedi]" ile orijinal kalır; "ilk 20'de dur".

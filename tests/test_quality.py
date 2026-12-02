@@ -446,3 +446,19 @@ def test_archaic_list_catches_ornate_ottoman_style_but_not_common_words():
                                          "sarf edilemezdi. Saygıdeğer bir zattır, hakikaten.")]
     assert {"Maiyetindeyim", "müşfiktir", "himmet", "mazhar", "Bu kabil", "sözler sarf", "zattır", "hakikaten"} <= set(found)
     assert archaic_words("Zaten gelmişti, kabiliyetli biriydi ve parasını sarf etti.") == []
+
+
+def test_identity_entry_made_of_ordinary_words_is_a_title_not_a_name():
+    vocab = {"celestial", "myriad", "star", "tiger"}
+    bad = quality.suspicious_glossary({"Celestial Thearch Myriad Star": "Celestial Thearch Myriad Star",
+                                       "Tiger Fussen": "Tiger Fussen"}, vocab)
+    assert list(bad) == ["Celestial Thearch Myriad Star"]
+
+
+def test_english_left_terms_skip_pinyin_names():
+    from novel_epub.models import Chapter
+
+    src = {i: Chapter(i, "c", "u", ["Lord Starquix bowed to Meng Chuan near the Fiend Eye."]) for i in (1, 2, 3)}
+    out = {i: Chapter(i, "c", "u", ["Lord Starquix, Fiend Eye yakınında Meng Chuan'a eğildi."]) for i in (1, 2, 3)}
+    found = [t["source"] for t in quality.english_left_terms(src, out, {}, {"fiend", "eye", "near"})]
+    assert found == ["Fiend Eye", "Lord Starquix"]  # "Meng Chuan" pinyin ad: dokunulmaz
