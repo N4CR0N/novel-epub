@@ -13,7 +13,7 @@ Depo herkese açık (MIT lisansı): gizli bilgi, kişisel bilgi, sunucu adresi a
 - `gelistir.bat` (Windows): .venv kurar, uygulamayı **kaynak koddan** pencerede açar. Kod değişince pencereyi kapat-aç.
 - Elle: `python -m venv .venv && .venv\Scripts\pip install -r requirements.txt pywebview pytest`, sonra
   `.venv\Scripts\python uygulama.py` (pencere) ya da `python -m novel_epub` (tarayıcıda, 127.0.0.1:5000).
-- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 203 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
+- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 207 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
 - Veri klasörü: exe/kaynak klasöründe `kutuphane/` varsa orası; yoksa `Belgeler\Novel EPUB` (eski sürüm) varsa o, yoksa
   `Belgeler\WebNovel Downloader & Translator` (`NOVEL_EPUB_HOME` ile değişir).
   İçinde: `kutuphane/<kaynak>-<kitap>/` (ham/, ceviri[-dil]/, ceviri_eski/, sozluk[-dil].json, hafiza[-dil].json,
@@ -98,6 +98,7 @@ tetiklemez: `gh workflow run windows-uygulama.yml --ref <dal>` (sürüm yalnız 
 - `pipeline.py` iş akışı (`Options`, `Job`): indir/oku → denetle → çevir (+redaksiyon, eski çevirileri de redakte
   eder) → EPUB. Çeviri sonrası denetim `REVIEW_EVERY` (10) bölüm birikince tek seferde (2026-12-01: paket başına denetim isteklerin ~%40'ıydı); paket bütçesi, çıktı oranı ve düşünme payı model başına (`Translator.budget`/`ratio`/`thought_tokens` özellikleri; `paket-ogrenme.json` veri klasöründe, çalıştırmalar arası korunur): DeepSeek düşünmesiyle bölüm başına ~14 bin token yazıyor, ortak oranla 2–3 bölüm konup 32 bin tavanında kesiliyordu (853 isteğin 99'u). Başta eski çevirilerde yarım kalmış paragraf denetimi, sonda başarısız bölümler için bir tur daha.
   Kota bitince kısmi EPUB; olmayan bölüm "[Çevrilemedi]" ile orijinal kalır; "ilk 20'de dur".
+- `typography.py` son dizgi (2026-12-04): `clean_output_paragraphs(paras, lang)` → `polish` (EPUB'da `o.lang`, sitede "tr"): çift tırnaklar dilin biçimine (tr/en “ ”, de „ “, fr « » + ince bölünmez boşluk ; : ! ? önünde, ru/uk/es/it « », ja 「」; açılış/kapanış konumdan), Türkçede kesin yazım düzeltmeleri (herşey, hiç bir [ama "hiç bir araya" değil], bilmemki, Türkçe'de → Türkçede). Kitaplarda düz ve kıvrık tırnak karışıktı (3067 bölümde 103 bin düz, 50 bin kıvrık). `translator.LANG_RULES`: Türkçe dışındaki 17 dilin üslup/noktalama/hitap kuralları (çeviri, redaksiyon, onarım istemine); TURKISH_RULES T8 yazım (TDK kesme, de/da/ki/mi), T9 noktalama, T10 çeviri kokusu (gereksiz bir/onun/tarafından).
 - `exporters.py` çıktı biçimleri (`FORMATS`): epub (varsayılan, `epub_builder`), docx (zipfile; Title/Heading1
   stilleri, her bölüm yeni sayfa), tek dosya html (kapak gömülü), txt, md; yazmadan önce XML'de yasak denetim
   karakterleri atılır. Seçim İndir ve çevir formunda Hedef dil'in yanında (varsayılan EPUB,
