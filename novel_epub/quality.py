@@ -236,6 +236,16 @@ def kept_names(glossary: dict[str, str], names=()) -> list[str]:
     return sorted(out, key=len, reverse=True)
 
 
+def breaks_names(source: str, target: str, names=()) -> bool:
+    """Yeni karşılık kişi adı kuralını bozuyor mu: kaynakta geçen korunan ad ("Thousand Machinations") karşılıkta yok
+    ("Lord Bin Entrika") ya da İngilizce hitap unvanı karşılıkta aynen kalmış ("Daoist Altın Yılan")."""
+    if any(n in source and n not in target for n in names if n):
+        return True
+    left = {w for w in re.findall(r"[A-Za-z]+", target)} & {w for w in re.findall(r"[A-Za-z]+", source)}
+    return any(w.lower() in ("brother", "sister", "daoist", "fellow", "monarch", "thearch", "progenitor", "master",
+                             "elder", "patriarch", "sovereign", "overlord", "uncle", "aunt") for w in left)
+
+
 def _without(text: str, phrases) -> str:
     for ph in phrases:
         if ph in text:

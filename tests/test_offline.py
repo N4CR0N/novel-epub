@@ -1297,7 +1297,7 @@ def test_english_left_in_translation_is_turkified_in_glossary_and_chapters(tmp_p
         model = "sahte"
 
         def fix_glossary(self, glossary, vocab):
-            return {"Celestial Thearch Myriad Star": "Göksel Thearch Binyıldız"}
+            return {"Celestial Thearch Myriad Star": "Göksel Hükümdar Myriad Star"}
 
         def build_glossary(self, chapters, glossary, cands=None):
             assert [c["source"] for c in cands] == ["Lord Starquix"]
@@ -1311,5 +1311,5 @@ def test_english_left_in_translation_is_turkified_in_glossary_and_chapters(tmp_p
     job = pipeline.Job(pipeline.Options(url="u", translate=True))
     store = BookStore(tmp_path, Novel(url="u", title="k", source="t"))
     job._english_left(Tr(), src, out, glossary, store)
-    assert out[1].paragraphs[0] == "Starquix Efendisi'ne nehir kıyısında Göksel Thearch Binyıldız ile rastladı."
-    assert glossary == {"Celestial Thearch Myriad Star": "Göksel Thearch Binyıldız", "Lord Starquix": "Starquix Efendisi"}
+    assert out[1].paragraphs[0] == "Starquix Efendisi'ne nehir kıyısında Göksel Hükümdar Myriad Star ile rastladı."
+    assert glossary == {"Celestial Thearch Myriad Star": "Göksel Hükümdar Myriad Star", "Lord Starquix": "Starquix Efendisi"}
