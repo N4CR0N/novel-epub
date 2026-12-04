@@ -471,3 +471,32 @@ def test_pinyin_names_are_recognised():
 
 def test_count_term_counts_english_plurals():
     assert quality.count_term("Two Godfiends and a Godfiend, not Godfiendish.", "Godfiend") == 2
+
+
+def test_confirmed_person_names_stay_in_source_form():
+    from novel_epub.models import Chapter
+
+    vocab = {"celestial", "myriad", "star", "cold", "moon"}
+    names = {"Myriad Star"}
+    g = {"Myriad Star": "Myriad Star", "Celestial Thearch Myriad Star": "Göksel Hükümdar Myriad Star",
+         "Feather Fire City": "Feather Fire City"}
+    assert list(quality.suspicious_glossary(g, vocab, names)) == ["Feather Fire City"]
+    assert list(quality.suspicious_glossary(g, vocab)) != ["Feather Fire City"]  # onaysız: yine sorulur
+    src = {i: Chapter(i, "c", "u", ["Celestial Thearch Myriad Star looked at the Fiend Eye."]) for i in (1, 2, 3)}
+    out = {i: Chapter(i, "c", "u", ["Göksel Hükümdar Myriad Star, Fiend Eye'a baktı."]) for i in (1, 2, 3)}
+    found = [t["source"] for t in quality.english_left_terms(src, out, {}, {"fiend", "eye", "star"}, names=names)]
+    assert found == ["Fiend Eye"]
+    assert quality.leftover_english("Myriad Star saw a star.", "Myriad Star bir yıldız gördü.", {"star", "saw"},
+                                    phrases=quality.kept_names(g)) == []
+    assert quality.leftover_english("Myriad Star saw a star.", "Myriad Star bir star gördü.", {"star", "saw"},
+                                    phrases=quality.kept_names(g)) == ["star"]
+
+
+def test_store_keeps_confirmed_names(tmp_path):
+    from novel_epub.store import BookStore
+
+    st = BookStore.__new__(BookStore)
+    st.dir, st.sfx = tmp_path, ""
+    assert st.load_names() == set()
+    st.save_names({"Myriad Star", "Coldmoon"})
+    assert st.load_names() == {"Myriad Star", "Coldmoon"}

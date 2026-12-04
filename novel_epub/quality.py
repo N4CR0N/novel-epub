@@ -229,12 +229,28 @@ def _kept_words(glossary: dict[str, str], vocab: set[str]) -> set[str]:
 _LAUGH = re.compile(r"^(?:h[aeiou]|[aeiou]h|hm+|mm+|u+h|o+h|a+h)+h?$", re.I)
 
 
-def leftover_english(src_text: str, out_text: str, vocab: set[str], kept: set[str] = frozenset()) -> list[str]:
+def kept_names(glossary: dict[str, str], names=()) -> list[str]:
+    """Metinde kaynak dildeki biçimiyle kalması doğru adlar: sözlükte aynen bırakılmış kayıtlar ve kişi adı diye
+    onaylanmış adlar ("Myriad Star", "Coldmoon": İngilizce çevirmenin anlamıyla aktardığı Çince adlar). Uzun olan önce."""
+    out = {k for k, v in glossary.items() if k == v and k.strip()} | {n for n in names if n}
+    return sorted(out, key=len, reverse=True)
+
+
+def _without(text: str, phrases) -> str:
+    for ph in phrases:
+        if ph in text:
+            text = re.sub(r"(?<![A-Za-z])" + re.escape(ph) + r"(?![A-Za-z])", " ", text)
+    return text
+
+
+def leftover_english(src_text: str, out_text: str, vocab: set[str], kept: set[str] = frozenset(),
+                     phrases=()) -> list[str]:
     """Çeviride kaynak dilde kalmış sıradan kelimeler. Bir kelime ya unvan/ad öbeklerinde sık geçen sıradan bir
     kelimedir (COMMON_EN: Dean, Island, Realm…) ve kaynakta geçer, ya da kaynakta küçük harfle sıradan kelime olarak
     geçer (dominion, sparring). Kaynakta yalnız büyük harfle geçen öteki kelimeler ad sayılır (Ming, Pang, Yang)."""
     src_low = src_text.lower()
     found = []
+    out_text = _without(out_text, phrases)  # bilerek aynen bırakılmış adlar ("Göksel Hükümdar Myriad Star")
     for w in dict.fromkeys(m.group(1) for m in _WORD.finditer(out_text)):
         lw = w.lower()
         if lw in TR_SAME or lw in kept or _LAUGH.match(lw) or len(lw) < 4 and lw not in ("sea", "sky", "art", "war", "ice"):
@@ -250,15 +266,20 @@ def _ordinary_words_share(key: str, vocab: set[str]) -> float:
     return sum(w in vocab or w in COMMON_EN for w in words) / len(words) if words else 0.0
 
 
-def suspicious_glossary(glossary: dict[str, str], vocab: set[str]) -> dict[str, str]:
+def suspicious_glossary(glossary: dict[str, str], vocab: set[str], names=()) -> dict[str, str]:
     """Karşılığında İngilizce sıradan kelime kalmış sözlük kayıtları ("Feather Fire City", "Abyssal Ana Kan").
     Aynen bırakılmış kayıt, kelimelerinin yarıdan fazlası kaynakta sıradan kelimeyse ad değil unvandır
-    ("Celestial Thearch Myriad Star"): o da düzeltilir; kişi adı ("Tiger Fussen") aynen kalır."""
+    ("Celestial Thearch Myriad Star"): o da düzeltilir; kişi adı ("Tiger Fussen") aynen kalır. `names`: model
+    sorulduğunda kişi adı diye aynen bıraktığı adlar ("Myriad Star"); bunlar ve karşılıkta geçtikleri yer
+    ("Göksel Hükümdar Myriad Star") yeniden sorulmaz."""
     bad = {}
+    names = set(names)
+    phrases = sorted(names, key=len, reverse=True)
     for k, v in glossary.items():
-        if _is_person_name(k, v) and _ordinary_words_share(k, vocab) <= 0.5:  # kişi adı: aynen kalır
+        if k in names or _is_person_name(k, v) and _ordinary_words_share(k, vocab) <= 0.5:  # kişi adı: aynen kalır
             continue
         kw = {w.lower() for w in re.findall(r"[A-Za-z]{3,}", k)}
+        v = _without(v, [n for n in phrases if n != k])
         left = [w for w in re.findall(r"[A-Za-z]{3,}", v)
                 if w.lower() in kw and w.lower() not in TR_SAME and (w.lower() in COMMON_EN or w.lower() in vocab)]
         if left or archaic_words(v):  # karşılığı eski kelimeyle kurulmuş terim de ("İptidai Yıldız") düzeltilir
@@ -595,21 +616,22 @@ def is_pinyin(word: str) -> bool:
 
 
 def english_left_terms(source: dict, results: dict, glossary: dict[str, str], vocab: set[str],
-                       min_chapters: int = 3, limit: int = 200) -> list[dict]:
+                       min_chapters: int = 3, limit: int = 200, names=()) -> list[dict]:
     """Çeviride kaynaktaki biçimiyle (İngilizce) kalmış unvan/terim öbekleri ("Lord Starquix", "Regis Godfiend",
     "Fiend Eye"): en az iki kelimelik, kaynakta da aynen geçen, en az bir kelimesi sıradan İngilizce (kaynakta küçük
     harfle geçer ya da unvan) olan ve sözlükte Türkçe karşılığı olmayan öbekler. Pinyin adlar ("Meng Chuan") girmez.
     [{"source", "count" (bölüm), "context"}], sıklığa göre."""
     count: dict[str, int] = {}
     ctx: dict[str, str] = {}
+    names = set(names)
     for i, out in results.items():
         src = source.get(i)
         if src is None or out is src:
             continue
         text, stext = " ".join(out.paragraphs), " ".join(src.paragraphs)
         for m in set(re.findall(r"\b[A-Z][a-z]+(?:[ -][A-Z][a-z]+){1,3}\b", text)):
-            if m not in stext:
-                continue
+            if m not in stext or any(m in n for n in names):
+                continue  # kişi adı diye onaylanmış ad ("Myriad Star") aynen kalır
             words = [w.lower() for w in re.findall(r"[A-Za-z]{3,}", m)]
             if not words or all(w in TR_SAME for w in words) or all(is_pinyin(w) for w in re.findall(r"[A-Za-z]+", m)):
                 continue  # Çince ad ("Meng Chuan", "Yin-Yang"): aynen kalır
@@ -995,7 +1017,7 @@ OMITTED = "atlanmış kaynak paragrafı"
 
 
 def paragraph_issues(src: Chapter, out: Chapter, lang: str, glossary: dict[str, str], vocab: set[str],
-                     names: set[str] = frozenset()) -> tuple[dict[int, tuple[str, list[str]]], dict[int, list[str]]]:
+                     names: set[str] = frozenset(), name_phrases=()) -> tuple[dict[int, tuple[str, list[str]]], dict[int, list[str]]]:
     """Modelle düzeltilecek paragraflar: {çıktı paragrafı sırası: (karşılık gelen kaynak metin, [sorunlar])}.
     Kaynak ve çeviri uzunluklarına göre eşlenir; atlanmış kaynak paragrafı önceki çeviri paragrafına "ardına ekle"
     sorunu olarak, karşılıksız (uydurma/tekrar) çeviri paragrafı "sil" sorunu olarak gelir."""
@@ -1006,6 +1028,7 @@ def paragraph_issues(src: Chapter, out: Chapter, lang: str, glossary: dict[str, 
     cjk_src = bool(re.search(r"[぀-ヿ㐀-鿿가-힯]", src_all[:2000]))
     latin_src = not cjk_src
     kept = _kept_words(glossary, vocab) | set(names)
+    phrases = kept_names(glossary, name_phrases)
     # Kaynakta metnin içinde tekrar eden başlık satırı eşlemeye girmez (yoksa ilk paragrafa yapıştırılıyordu).
     src = Chapter(src.index, src.title, src.url, [p for i, p in enumerate(src.paragraphs)
                                                   if not (i < 2 and _title_line(p, src.index, src.title))])
@@ -1050,7 +1073,7 @@ def paragraph_issues(src: Chapter, out: Chapter, lang: str, glossary: dict[str, 
             if old:
                 found.append("eski/ağdalı kelime; bugünkü Türkçeyle yaz: " + ", ".join(f"{w} → {r}" for w, r in old))
         if lang != "en" and latin_src and sp:
-            left = leftover_english(sp, p, vocab, kept)
+            left = leftover_english(sp, p, vocab, kept, phrases)
             if left:
                 found.append("kaynak dilde kalmış kelime: " + ", ".join(left) + " — ad öbeğinin parçası olsa da çevir "
                              "(Feather Fire Lord → Tüy Ateşi Lordu, Green Lake → Yeşil Göl); yalnız kişinin asıl adı "
