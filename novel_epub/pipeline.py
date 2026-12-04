@@ -170,7 +170,7 @@ class Job:
         fmt = normalize(o.fmt)
         self.p.phase = f"{FORMATS[fmt][0]} yazılıyor"
         for ch in chapters:  # çeviride kalmış "… sonu" notları, tek nokta satırları, filigranlar
-            ch.paragraphs = clean_output_paragraphs(ch.paragraphs)
+            ch.paragraphs = clean_output_paragraphs(ch.paragraphs, o.lang if o.translate else None)
         if cover is None and novel.cover_url:
             try:
                 cover = fetcher.content(novel.cover_url, referer=novel.url)

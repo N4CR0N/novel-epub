@@ -8,6 +8,7 @@ import unicodedata
 from bs4 import Tag
 
 from .models import Chapter
+from .typography import polish
 
 # Kısa satırlarda görülen site reklamı / filigran / emek satırları.
 NOISE_RE = re.compile(
@@ -47,13 +48,14 @@ OUTPUT_NOISE_RE = re.compile(
 )
 
 
-def clean_output_paragraphs(paragraphs: list[str]) -> list[str]:
-    """EPUB'a girmeden önce çeviride kalmış bölüm sonu notlarını ve filigranları atar."""
+def clean_output_paragraphs(paragraphs: list[str], lang: str | None = None) -> list[str]:
+    """EPUB'a girmeden önce çeviride kalmış bölüm sonu notlarını ve filigranları atar; dil verilirse son dizgiyi
+    (tırnaklar, Türkçede kesin yazım düzeltmeleri, Fransızcada ince boşluklar) uygular."""
     out = []
     for p in paragraphs:
         p = re.sub(r"\s+", " ", defancy(p)).strip()
         if p and not OUTPUT_NOISE_RE.match(p) and not (len(p) < 120 and NOISE_RE.search(p)):
-            out.append(p)
+            out.append(polish(p, lang))
     return out
 
 

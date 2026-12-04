@@ -82,6 +82,9 @@ T4. Hitaplar: ağabey, abla, efendim, ekselansları gibi doğal Türkçe karşı
 T5. Dil bugünün Türkçesi olsun; Osmanlıca kökenli eski ve ağdalı kelimeler kullanma. Örnekler (yanlış → doğru): talebe → öğrenci, ekseriyet → çoğu, muvaffak olmak → başarmak, addedilmek → sayılmak, icra etmek → yapmak, kaide → kural, hakiki → gerçek, tesir → etki, vakıf olmak → iyi bilmek, takatsiz → güçsüz, idrak → algı, fevkalade → son derece, kâfi → yeterli, istirahat → dinlenme, gelgelelim → ama, zira → çünkü, lakin → ama, mühim → önemli, vaziyet → durum, mektep → okul.
 T6. Oyun/sistem seviyeleri: "Lv. 10", "Level 10" → "Seviye 10" (kısaltma yok).
 T7. Unvanlı adlarda unvan Türkçe, ad kaynaktaki gibi: Brother/Sister X → Kardeş X, Senior Brother X → Kıdemli Kardeş X, Daoist X → Daocu X, Fellow Daoist → Daocu dostum, Progenitor X → Ata X, Master X → Usta X (Brother White Avian → Kardeş White Avian). İngilizce unvanı aynen bırakma.
+T8. Yazım (TDK): özel adlara gelen çekim ekleri kesmeyle ayrılır (Meng Chuan'ın, Myriad Star'a); kurum adlarına ve dil adlarına gelen ekler ayrılmaz (Türkçede, İngilizceden). Bağlaç olan "de/da" ve "ki" ile soru eki "mi" ayrı yazılır (Sen de mi geldin? Demek ki biliyordu.). Doğru yazımlar: hiçbir, her şey, bir şey, birkaç, herhangi, hiç kimse, şu an, yalnız, yanlış.
+T9. Noktalama: konuşmayı tırnak içinde ver ("…" dedi.); tırnak içindeki konuşmaya ayrıca konuşma çizgisi koyma; konuşmanın sonundaki nokta, soru ve ünlem tırnağın içinde kalır; üç nokta "…" tek işaret olarak yazılır.
+T10. Çeviri kokusunu gider: İngilizcedeki "a/an"ı her yerde "bir" diye çevirme; iyelik eki yetiyorsa "onun/benim/senin" yazma ("Elini kaldırdı", "Onun elini kaldırdı" değil); "tarafından"lı edilgen yerine etken cümle kur ("Kapıyı muhafız açtı"); "bir şekilde", "aniden", "bir şey" gibi kalıpları her cümlede tekrarlama; "ki" ile uzayan yan cümleleri sıfat-fiille kur ("Gördüğü adam"); "he could see" gibi yapıları bağlama göre sade fiille ver ("gördü", "görebildi" değil); İngilizce cümle sırasını değil Türkçenin doğal sırasını kullan, gerekirse uzun cümleyi böl.
 """
 
 EDIT_PROMPT = """Sen web novel çevirilerinde uzman, deneyimli bir {target} editörsün. Her bölüm için kaynak metin ("source") ve taslak çeviri ("draft") verilir. Taslağı kaynağa göre düzelt ve son hâlini ver.
@@ -176,8 +179,31 @@ Tek geçiş: bu istekte hem çevirmen hem editörsün. Önce çeviriyi taslak ol
 """
 
 TURKISH_EDIT_RULES = """
-Türkçeye özel: anlatım -dı/-di ile olsun ("-maktadır" ve geniş zamanla kalmış anlatımı düzelt); kardeş/yakın dost/yaşıt arasında "sen", ast→üst "siz"; başlık "Bölüm M: X" (kaynakta cilt yoksa "Cilt" ekleme); "Lv. N" → "Seviye N". Osmanlıca kökenli eski kelimeleri (talebe, ekseriyet, muvaffak, addetmek, icra etmek, kaide, hakiki, tesir, idrak, fevkalade, kâfi, istirahat, gelgelelim, zira, lakin) bugünkü karşılıklarıyla değiştir.
+Türkçeye özel: anlatım -dı/-di ile olsun ("-maktadır" ve geniş zamanla kalmış anlatımı düzelt); kardeş/yakın dost/yaşıt arasında "sen", ast→üst "siz"; başlık "Bölüm M: X" (kaynakta cilt yoksa "Cilt" ekleme); "Lv. N" → "Seviye N". Osmanlıca kökenli eski kelimeleri (talebe, ekseriyet, muvaffak, addetmek, icra etmek, kaide, hakiki, tesir, idrak, fevkalade, kâfi, istirahat, gelgelelim, zira, lakin) bugünkü karşılıklarıyla değiştir. Yazım: özel ada gelen çekim eki kesmeyle (Meng Chuan'ın), bağlaç "de/da", "ki" ve soru eki "mi" ayrı; hiçbir, her şey, bir şey, birkaç. Çeviri kokusu: gereksiz "bir", "onun/benim", "tarafından"lı edilgen ve tekrar eden "bir şekilde/aniden" kalıplarını sadeleştir.
 """
+
+# Türkçe dışındaki hedef diller için dilin kendi yazım/üslup gelenekleri (çeviri, redaksiyon ve onarım istemlerine eklenir).
+# Unvan çevrilir, kişi adı kaynaktaki gibi kalır kuralı her dilde geçerlidir.
+LANG_RULES = {
+    "en": "Narrate in past tense; dialogue in double quotes “…”; one consistent spelling variety (American); translate titles, keep personal names.",
+    "de": "Erzählung im Präteritum; wörtliche Rede in „…“ (Satzzeichen der Rede vor dem schließenden Zeichen, Begleitsatz mit Komma: „Komm“, sagte er.); du unter Vertrauten und Gleichrangigen, Sie gegenüber Höhergestellten und Fremden; keine unnötigen Anglizismen; Titel übersetzen, Personennamen beibehalten.",
+    "fr": "Narration au passé simple et à l'imparfait ; dialogues introduits par un tiret cadratin (—) à chaque changement d'interlocuteur ou entre guillemets « … » ; espace insécable avant ; : ! ? et à l'intérieur des guillemets ; tu entre proches, vous envers supérieurs et inconnus ; traduire les titres, garder les noms propres.",
+    "es": "Narración en pretérito indefinido e imperfecto; diálogos con raya (—) al inicio de cada intervención y raya para las acotaciones del narrador (—Ven —dijo él—.); signos de apertura ¿ ¡ obligatorios; comillas angulares « » para citas; tú entre iguales, usted ante superiores, uso coherente del plural en todo el libro; traducir títulos, mantener nombres propios.",
+    "it": "Narrazione al passato remoto e all'imperfetto; dialoghi tra caporali « » o con trattino lungo, in modo coerente; tu tra pari, Lei (o voi in contesto antico) verso superiori; tradurre i titoli, mantenere i nomi propri.",
+    "pt": "Narração no pretérito perfeito e imperfeito; diálogos com travessão (—) no início de cada fala; tratamento coerente (você/tu/o senhor) conforme a hierarquia; traduzir títulos, manter nomes próprios.",
+    "nl": "Vertel in de verleden tijd; dialogen tussen aanhalingstekens; jij tussen gelijken, u tegenover hogergeplaatsten; titels vertalen, persoonsnamen behouden.",
+    "pl": "Narracja w czasie przeszłym; dialogi od myślnika (—) w nowym akapicie, cytaty w „…”; ty między równymi, pan/pani wobec przełożonych; tłumacz tytuły, zachowaj imiona.",
+    "ru": "Повествование в прошедшем времени; диалог: каждая реплика с новой строки через тире (—) без кавычек, слова автора отделяются запятой и тире; кавычки «ёлочки»; ты/вы по отношениям; китайские имена по системе Палладия (Мэн Чуань); титулы переводить, имена сохранять.",
+    "uk": "Оповідь у минулому часі; діалог: кожна репліка з нового рядка через тире (—); лапки «ялинки»; ти/ви за стосунками; китайські імена — усталеною українською транскрипцією; титули перекладати, імена зберігати.",
+    "az": "Nəql keçmiş zamanla (-dı/-di); dialoq dırnaq «…» içində; sən/siz münasibətə görə; titulları tərcümə et, şəxs adlarını saxla.",
+    "ar": "السرد بالفعل الماضي وبفصحى معاصرة واضحة؛ الحوار بين علامتي التنصيص « »؛ تُكتب الأسماء الأجنبية بحروف عربية بنقحرة ثابتة في الكتاب كله؛ تُترجم الألقاب وتبقى الأسماء.",
+    "fa": "روایت با زمان گذشته و فارسی معیار امروزی؛ گفت‌وگو در گیومه « »؛ رعایت نیم‌فاصله (می‌رود، کتاب‌ها)؛ تو/شما بر اساس رابطه؛ لقب‌ها ترجمه و نام‌ها حفظ شوند.",
+    "id": "Narasi dalam bahasa Indonesia baku dengan kala lampau yang jelas dari konteks; dialog dalam tanda petik “…”; kamu/Anda sesuai hubungan; terjemahkan gelar, pertahankan nama orang.",
+    "ja": "地の文は「〜た」調で統一する。会話は「」、会話内の引用は『』。敬語・タメ口は人物関係に合わせ一貫させる。中国人名は確かな漢字表記が分かる場合のみ漢字、そうでなければカタカナ。肩書きは訳し、人名は保つ。",
+    "zh": "使用简体中文；叙述用书面语，对话用引号“”；只有确知原名汉字时才写汉字人名，否则保留拼音；称号译出，人名保留。",
+    "ko": "서술은 과거형(-었다/-했다)으로 통일; 대화는 큰따옴표 “…”; 존댓말과 반말은 인물 관계에 맞게 일관되게; 중국 인명은 확실한 한자음이 있을 때만 그 독음, 아니면 외래어 표기법; 칭호는 번역하고 이름은 유지.",
+}
+
 
 POLISH_PROMPT = """Sen web novel çevirilerinde uzman, deneyimli bir {target} editörsün. "items" listesinde her öğe bir paragraftır: kaynak ("source"), mevcut çeviri ("draft") ve denetimde bulunan sorunlar ("issues").
 
@@ -576,6 +602,8 @@ class Translator:
         instruction = system.format(target=self.target)
         if self.lang == "tr":
             instruction += TURKISH_RULES if system is SYSTEM_PROMPT else TURKISH_EDIT_RULES
+        elif self.lang in LANG_RULES and system in (SYSTEM_PROMPT, EDIT_PROMPT, POLISH_PROMPT):
+            instruction += f"\n\n{self.target} yazım ve üslup kuralları: " + LANG_RULES[self.lang] + "\n"
         if system is SYSTEM_PROMPT and getattr(self, "self_edit", False):
             instruction += SELF_EDIT_RULES + (TURKISH_EDIT_RULES if self.lang == "tr" else "")
         preset = STYLE_PRESETS.get(getattr(self, "style", ""))

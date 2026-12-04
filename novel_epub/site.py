@@ -277,7 +277,7 @@ class Library:
         except (OSError, ValueError):
             return None
         return {"index": index, "title": d.get("title") or f"Bölüm {index}",
-                "paragraphs": clean_output_paragraphs(d.get("paragraphs") or [])}
+                "paragraphs": clean_output_paragraphs(d.get("paragraphs") or [], "tr")}
 
 
 class Users:
