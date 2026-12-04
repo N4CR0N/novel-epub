@@ -126,7 +126,7 @@ def archaic_words(text: str) -> list[tuple[str, str]]:
 # Web novel adlarında/unvanlarında sık geçen sıradan İngilizce kelimeler (kaynakta yalnız büyük harfle geçseler de
 # çevrilmeleri gerekir: "Dean Ming" → "Dekan Ming", "Spacetime Island" → "Uzay-Zaman Adası").
 COMMON_EN = set("""
-dean senior junior elder master lord lady king queen prince princess emperor empress duke marquis count baron
+brother sister daoist fellow uncle aunt monarch thearch sovereign dean senior junior elder master lord lady king queen prince princess emperor empress duke marquis count baron
 sir madam miss mister teacher student disciple patriarch matriarch matron butler steward guard general captain
 commander soldier warrior gladiator hunter knight saint sage immortal god goddess devil demon demonic fiend ghost
 monster beast dragon tiger phoenix snake python serpent wolf fox bear eagle hawk crane bird avian turtle spider
@@ -164,7 +164,7 @@ TITLE_EN = set("""
 dean senior junior elder master lord lady king queen prince princess emperor empress duke marquis count baron sir
 madam miss mister teacher student disciple patriarch matriarch matron butler steward guard general captain commander
 overlord saint sage old young little big first second third fourth fifth sixth seventh eighth ninth tenth
-mr mrs ms dr
+mr mrs ms dr brother sister daoist fellow uncle aunt monarch thearch sovereign
 """.split())
 
 
