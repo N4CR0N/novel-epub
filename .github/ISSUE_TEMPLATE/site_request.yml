@@ -1,0 +1,15 @@
+name: Site request
+description: Ask for support for a new novel site
+labels: [site request]
+body:
+  - type: input
+    id: url
+    attributes:
+      label: Novel page link
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Language of the site, anything special (chapter list pages, login…)
