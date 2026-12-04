@@ -81,6 +81,7 @@ T3. Bölüm başlıkları: "Chapter M X" → "Bölüm M: X"; yalnız kaynakta ci
 T4. Hitaplar: ağabey, abla, efendim, ekselansları gibi doğal Türkçe karşılıklar. Yarım çeviri örnekleri: ethereal → ruhani, berserk → cinnet hâli, azure → gök mavisi, crimson → kızıl, spatial ring → uzay yüzüğü, Dean → Dekan, Senior brother → Kıdemli kardeş / ağabey, dominion → egemenlik bölgesi. Deyim örneği: "make a monkey of myself" → "kendimi rezil etmek".
 T5. Dil bugünün Türkçesi olsun; Osmanlıca kökenli eski ve ağdalı kelimeler kullanma. Örnekler (yanlış → doğru): talebe → öğrenci, ekseriyet → çoğu, muvaffak olmak → başarmak, addedilmek → sayılmak, icra etmek → yapmak, kaide → kural, hakiki → gerçek, tesir → etki, vakıf olmak → iyi bilmek, takatsiz → güçsüz, idrak → algı, fevkalade → son derece, kâfi → yeterli, istirahat → dinlenme, gelgelelim → ama, zira → çünkü, lakin → ama, mühim → önemli, vaziyet → durum, mektep → okul.
 T6. Oyun/sistem seviyeleri: "Lv. 10", "Level 10" → "Seviye 10" (kısaltma yok).
+T7. Unvanlı adlarda unvan Türkçe, ad kaynaktaki gibi: Brother/Sister X → Kardeş X, Senior Brother X → Kıdemli Kardeş X, Daoist X → Daocu X, Fellow Daoist → Daocu dostum, Progenitor X → Ata X, Master X → Usta X (Brother White Avian → Kardeş White Avian). İngilizce unvanı aynen bırakma.
 """
 
 EDIT_PROMPT = """Sen web novel çevirilerinde uzman, deneyimli bir {target} editörsün. Her bölüm için kaynak metin ("source") ve taslak çeviri ("draft") verilir. Taslağı kaynağa göre düzelt ve son hâlini ver.

@@ -506,3 +506,11 @@ def test_english_address_titles_are_caught():
     vocab = {"brother", "said"}
     assert quality.leftover_english("Brother White Avian said.", "Brother White Avian dedi.", vocab,
                                     phrases=["White Avian"]) == ["Brother"]
+
+
+def test_breaks_names():
+    names = {"Thousand Machinations"}
+    assert quality.breaks_names("Lord Thousand Machinations", "Lord Bin Entrika", names)
+    assert not quality.breaks_names("Lord Thousand Machinations", "Lord Thousand Machinations", names)
+    assert quality.breaks_names("Daoist Goldensnake", "Daoist Altın Yılan")
+    assert not quality.breaks_names("Daoist Goldensnake", "Daocu Goldensnake")

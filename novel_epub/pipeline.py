@@ -340,7 +340,7 @@ class Job:
         changes = {}
         fixed = tr.fix_glossary(glossary, vocab) if hasattr(tr, "fix_glossary") else {}
         for k, v in fixed.items():
-            if v and v != before.get(k):
+            if v and v != before.get(k) and not quality.breaks_names(k, v, getattr(tr, "kept_names", ())):
                 changes[k] = (before.get(k, ""), v, [])
         names = getattr(tr, "kept_names", set())
         left = quality.english_left_terms(source, results, {**glossary, **{k: c[1] for k, c in changes.items()}}, vocab,
@@ -352,6 +352,8 @@ class Job:
                     continue
                 if v == k:  # model kişi adı diye aynen bıraktı ("Myriad Star"): bir daha sorulmaz
                     names.add(k)
+                elif quality.breaks_names(k, v, names):
+                    self.log(f"  {k} → {v}: kişi adı çevrilmiş ya da unvan İngilizce kalmış, uygulanmadı")
                 else:
                     changes[k] = (k, v, [])
         store.save_names(names)
