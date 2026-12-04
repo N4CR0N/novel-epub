@@ -342,12 +342,19 @@ class Job:
         for k, v in fixed.items():
             if v and v != before.get(k):
                 changes[k] = (before.get(k, ""), v, [])
-        left = quality.english_left_terms(source, results, {**glossary, **{k: c[1] for k, c in changes.items()}}, vocab)
+        names = getattr(tr, "kept_names", set())
+        left = quality.english_left_terms(source, results, {**glossary, **{k: c[1] for k, c in changes.items()}}, vocab,
+                                          names=names)
         if left and hasattr(tr, "build_glossary"):
             self.log(f"Çeviride İngilizce kalmış {len(left)} terim: " + ", ".join(t["source"] for t in left[:10]))
             for k, v in tr.build_glossary([], glossary, cands=left).items():
-                if v and v != k and k in {t["source"] for t in left}:
+                if k not in {t["source"] for t in left} or not v:
+                    continue
+                if v == k:  # model kişi adı diye aynen bıraktı ("Myriad Star"): bir daha sorulmaz
+                    names.add(k)
+                else:
                     changes[k] = (k, v, [])
+        store.save_names(names)
         if not changes:
             return
         done, changed = self._apply_terms(changes, source, results, glossary)
@@ -368,6 +375,8 @@ class Job:
             return
         self.log(f"Sözlük denetimi: en sık {len(items)} terim gözden geçiriliyor ({tr.model})")
         fixes, remove = audit_fn(items)
+        for k in [k for k in fixes if k in getattr(tr, "kept_names", ())]:
+            fixes.pop(k)  # kişi adı diye aynen bırakılan ad yeniden çevrilmez
         # Sıradan kelime (kaynakta küçük harfle de geçen tek kelime: "Unfortunately" → "Ne yazık ki") terim değildir:
         # karşılığını kitap boyunca değiştirmek anlamı bozar ("Ne var ki"); kayıt sözlükten çıkarılır, metne dokunulmaz.
         vocab = quality.source_vocab([source[i] for i in results if i in source])
@@ -417,6 +426,7 @@ class Job:
         tr.temperature = o.temperature
         tr.self_edit = o.edit and o.one_pass
         tr.book_notes = store.load_notes()
+        tr.kept_names = store.load_names()
         if tr.book_notes:
             self.log(f"Kitaba özel çeviri talimatı kullanılıyor ({len(tr.book_notes)} karakter)")
         choice = store.load_style()
@@ -438,9 +448,10 @@ class Job:
                 self.log(f"Toplu sözlük ertelendi: {e}")
                 built = None
             if built is not None:
-                bad = quality.suspicious_glossary(built, quality.source_vocab(chapters))
+                bad = quality.suspicious_glossary(built, quality.source_vocab(chapters), tr.kept_names)
                 if bad:
                     built.update(tr.fix_glossary(bad, quality.source_vocab(chapters)))
+                    store.save_names(tr.kept_names)
                 glossary.update(built)
                 store.save_glossary(glossary)
                 store.save_prepass({"model": tr.model, "terms": len(built), "version": 1})
@@ -479,12 +490,13 @@ class Job:
             store.save_memory(tr.memory)
             if new_terms:
                 glossary.update(new_terms)
-                bad = quality.suspicious_glossary(new_terms, vocab)
+                bad = quality.suspicious_glossary(new_terms, vocab, tr.kept_names)
                 if bad:  # yeni terimin karşılığında İngilizce kelime kalmışsa hemen düzelt (sonraki bölümler doğru alsın)
                     try:
                         glossary.update(tr.fix_glossary(bad, vocab))
                     except TranslationError:
                         pass
+                    store.save_names(tr.kept_names)
                 store.save_glossary(glossary)
                 self.log(f"  sözlüğe eklendi: {', '.join(f'{k}→{glossary.get(k, v)}' for k, v in list(new_terms.items())[:6])}")
 

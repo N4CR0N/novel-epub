@@ -119,6 +119,22 @@ class BookStore:
     def save_prepass(self, info: dict) -> None:
         _write_json(self.prepass_path, info)
 
+    # Kişi adı diye aynen bırakılan adlar ("Myriad Star"): denetimler bunları İngilizce kalmış saymaz.
+    @property
+    def names_path(self) -> Path:
+        return self.dir / f"adlar{self.sfx}.json"
+
+    def load_names(self) -> set[str]:
+        p = self.names_path
+        try:
+            return {str(n) for n in json.loads(p.read_text("utf-8"))} if p.exists() else set()
+        except ValueError:
+            return set()
+
+    def save_names(self, names) -> None:
+        if names or self.names_path.exists():
+            _write_json(self.names_path, sorted(names))
+
     # Sözlük denetimi yapıldı mı (kitap bitince bir kez; sürüm değişince yeniden).
     @property
     def glossary_audit_path(self) -> Path:

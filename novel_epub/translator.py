@@ -51,7 +51,7 @@ SYSTEM_PROMPT = """Sen web novel (Çin xianxia/xuanhuan/wuxia, Japon light novel
 Kurallar:
 1. Akıcı, doğal, çağdaş bir {target} kullan: bugünün okurunun konuşup yazdığı dil. Kelime kelime değil, anlamı ve üslubu aktar; cümleler {target} söz dizimine uysun. "Edebî" görünmek için eski, ağdalı, süslü ya da az bilinen kelimeler seçme; kaynak sade bir dille yazılmışsa çeviri de sade olsun.
 2. Hiçbir şeyi atlama, özetleme, ekleme ya da yorumlama. Çevirmen notu yazma.
-3. Kişi ve yer adlarını çevirme; Çince adları pinyin olarak, Japonca adları Hepburn romanizasyonuyla yaz (hedef dilin kendi yazısı varsa o dilde yerleşik yazımı kullan). Kaynaktaki Latin harfli adları aynen bırak.
+3. Kişi ve yer adlarını çevirme; Çince adları pinyin olarak, Japonca adları Hepburn romanizasyonuyla yaz (hedef dilin kendi yazısı varsa o dilde yerleşik yazımı kullan). Kaynaktaki Latin harfli adları aynen bırak. İngilizce çevirmenin anlamıyla aktardığı kişi adları da (Myriad Star, Coldmoon, Red Rain, Black Wind) addır, aynen kalır; yalnız önündeki unvan çevrilir (Celestial Thearch Myriad Star → Göksel Hükümdar Myriad Star, Demon Monarch Coldmoon → İblis Hükümdar Coldmoon). Tarikat, teknik, eşya adları ve yere bağlı unvanlar (Marquis West Sea → Batı Denizi Markisi) çevrilir.
 4. Japonca hitap eklerini (-san, -sama, -kun, senpai) koru. Çince unvanları (Shizun, Shixiong vb.) sözlükte nasılsa öyle kullan.
 5. Kültivasyon kademeleri, teknik/yetenek/hazine adları, mezhep adları gibi özel terimleri anlamlı ve tutarlı biçimde çevir. "glossary" alanındaki karşılıkları MUTLAKA aynen kullan.
 6. Öznesi düşük (Çince/Japonca) cümlelerde özneyi "context" ve akıştan çıkar; {target} dilbilgisiyle doğru kur.
@@ -184,7 +184,7 @@ Kurallar:
 1. Yalnız "issues"teki sorunları gider; doğru olan yerleri değiştirme, anlamı kaynağa göre koru, özetleme ya da ekleme yapma (eksik çeviri sorunu varsa atlanan kısmı kaynaktan çevirip ekle). Kaynakla anlamı ya da olayı farklı olan (yanlış kişi, ters anlam, yanlış sayı) bir yer görürsen onu da kaynağa göre düzelt.
 1b. "missing" alanı varsa, o kaynak metin çeviriden atlanmış olabilir: çıktıda önce bu paragrafın düzeltilmiş hâli, sonra boş satır, sonra "missing" metninin çevirisi gelir (tek dize içinde, aralarında boş satır). "missing"in anlamı bu paragrafta zaten varsa tekrar ekleme.
 1c. Sorun "tekrar" ya da "kaynakta karşılığı bulunamadı" ise ve paragraf gerçekten fazlalıksa boş dize döndür.
-2. Kaynak dilde kalmış sıradan kelimeleri ve unvanları çevir; kişi/yer adının asıl kısmını (Ming, Xu Jingming) aynen bırak.
+2. Kaynak dilde kalmış sıradan kelimeleri ve unvanları çevir; kişi/yer adının asıl kısmını (Ming, Xu Jingming) aynen bırak. İngilizce çevirmenin anlamıyla aktardığı kişi adları da (Myriad Star, Coldmoon, Red Rain, Black Wind) addır, aynen kalır; yalnız önündeki unvan çevrilir (Celestial Thearch Myriad Star → Göksel Hükümdar Myriad Star, Demon Monarch Coldmoon → İblis Hükümdar Coldmoon). Tarikat, teknik, eşya adları ve yere bağlı unvanlar (Marquis West Sea → Batı Denizi Markisi) çevrilir.
 3. "glossary" karşılıklarını aynen ve doğru çekim ekleriyle kullan.
 4. Dil çağdaş, sade {target} olsun; eski/ağdalı kelimeleri bugünkü karşılıklarıyla değiştir. Anlatım zamanını ve hitabı (sen/siz) bozma.
 5. Her öğe için tam olarak bir paragraf döndür; "paragraphs" uzunluğu "items" ile aynı, sıra aynı.
@@ -193,7 +193,7 @@ Kurallar:
 
 GLOSSARY_PROMPT = """Sen web novel çevirilerinde uzman bir {target} çevirmensin. "terms" listesindeki terimlerin mevcut karşılıkları ("current") kaynak dilde kelime bırakmış ya da eski/ağdalı bir kelimeyle kurulmuş. Her terim için doğru, çağdaş {target} karşılığını ver.
 
-Kurallar: Sıradan kelimeleri ve unvanları çevir (Island → Ada, Lake → Göl, City → Şehir, Hall → Salon, Dean → Dekan, Senior → Kıdemli, Abyssal → Uçurum…); yalnız kişi adlarını ve Çince/özgün adları (Fei Qing, Gumo) aynen bırak. "glossary"deki diğer kayıtlarla tutarlı ol (aynı kelime hep aynı karşılık). Türkçede ad tamlamasını doğal kur ("Feather Fire City" → "Tüy Ateşi Şehri"); eski kelime kullanma (İptidai → İlkel). Kısa ve sade ol. Her terim için "source" aynen, "target" yeni karşılık.
+Kurallar: Sıradan kelimeleri ve unvanları çevir (Island → Ada, Lake → Göl, City → Şehir, Hall → Salon, Dean → Dekan, Senior → Kıdemli, Abyssal → Uçurum…); yalnız kişi adlarını ve Çince/özgün adları (Fei Qing, Gumo) aynen bırak. İngilizce çevirmenin anlamıyla aktardığı kişi adları da (Myriad Star, Coldmoon, Red Rain, Black Wind) addır, aynen kalır; yalnız önündeki unvan çevrilir (Celestial Thearch Myriad Star → Göksel Hükümdar Myriad Star, Demon Monarch Coldmoon → İblis Hükümdar Coldmoon). Tarikat, teknik, eşya adları ve yere bağlı unvanlar (Marquis West Sea → Batı Denizi Markisi) çevrilir. "glossary"deki diğer kayıtlarla tutarlı ol (aynı kelime hep aynı karşılık). Türkçede ad tamlamasını doğal kur ("Feather Fire City" → "Tüy Ateşi Şehri"); eski kelime kullanma (İptidai → İlkel). Kısa ve sade ol. Her terim için "source" aynen, "target" yeni karşılık.
 """
 
 BUILD_GLOSSARY_PROMPT = """Sen web novel çevirilerinde uzman bir {target} çevirmensin. Çeviriye başlamadan önce kitabın terim sözlüğünü kuruyorsun: buradaki karşılıklar binlerce bölüm boyunca aynen kullanılacak, bu yüzden dikkatli ve tutarlı ol.
@@ -201,7 +201,7 @@ BUILD_GLOSSARY_PROMPT = """Sen web novel çevirilerinde uzman bir {target} çevi
 Girdi: "terms" listesinde kitabın tamamından çıkarılmış aday adlar/terimler, her biri kaç kez geçtiği ("count") ve bir örnek cümleyle ("context"). Ya da "text" alanında kitabın ilk bölümlerinden bir parça (o zaman adları/terimleri metinden sen çıkar).
 
 Görev: Çevirinin her yerinde aynı kalması gereken adları ve terimleri seç, karşılıklarını ver.
-- Kişi adları: Latin harfli adlar aynen kalır (Meng Chuan, Klein Moretti); Çince/Japonca/Korece yazılı adları yaygın Latin yazımıyla ver (pinyin, Hepburn, Revize Romanizasyon).
+- Kişi adları: Latin harfli adlar aynen kalır (Meng Chuan, Klein Moretti); Çince/Japonca/Korece yazılı adları yaygın Latin yazımıyla ver (pinyin, Hepburn, Revize Romanizasyon). İngilizce çevirmenin anlamıyla aktardığı kişi adları da (Myriad Star, Coldmoon, Red Rain, Black Wind) addır, aynen kalır; yalnız önündeki unvan çevrilir (Celestial Thearch Myriad Star → Göksel Hükümdar Myriad Star, Demon Monarch Coldmoon → İblis Hükümdar Coldmoon). Tarikat, teknik, eşya adları ve yere bağlı unvanlar (Marquis West Sea → Batı Denizi Markisi) çevrilir.
 - Unvan, rütbe, yer, ülke, tarikat/klan/okul, teknik, beceri, aşama/seviye, ırk, eşya, kurum adları: anlamını koruyarak çağdaş ve sade {target} ile çevir; ad tamlamasını doğal kur. Anlamsız kalacaksa (özgün ad) aynen bırak.
 - Aynı kökü taşıyan terimleri aynı biçimde çevir (bir terimin parçası başka terimde de geçiyorsa karşılığı tutarlı olsun).
 - Cümle başında büyük harfle yazılmış sıradan kelimeleri, ünlemleri, tek başına anlamsız parçaları ve sabit karşılığa ihtiyaç duymayan sıradan kelimeleri ATLA (döndürme).
@@ -216,7 +216,7 @@ Yalnız açıkça hatalı olanları düzelt:
 - Yarım ya da kaynak dilde kalmış karşılık ("Eminence" → "Emin", "Empyrean Lord" → "Empyrean Efendisi").
 - Birbiriyle tutarsız karşılıklar (aynı kelime bir terimde "Ruhani", ötekinde "İlahi"; "Piton" / "Yılan"): kitapta en yerleşik ve doğru olanı seç, ötekileri ona uydur.
 - Eski/ağdalı ya da uydurma kelime.
-Kişi adlarına ve kabul edilebilir karşılıklara dokunma; zevk farkı için değiştirme. Örneklerde aynı terimin çeviride başka yanlış biçimlerle de geçtiğini görürsen (ör. "Detsizlik"), onları "wrong_forms"a çeviride geçtiği gibi yaz.
+Kişi adlarına (İngilizce anlamlı kelimelerden oluşsalar da: Myriad Star, Coldmoon) ve kabul edilebilir karşılıklara dokunma; zevk farkı için değiştirme. Örneklerde aynı terimin çeviride başka yanlış biçimlerle de geçtiğini görürsen (ör. "Detsizlik"), onları "wrong_forms"a çeviride geçtiği gibi yaz.
 Sabit karşılığa gerek olmayan, terim olmayan kayıtları (ör. "After" → "Sonra") "remove" listesine koy.
 Yanıt: "fixes" yalnız değişecek kayıtlar ({{"source", "target" yeni karşılık, "wrong_forms"}}), "remove" kaldırılacak kaynak terimler.
 """
@@ -425,11 +425,12 @@ def untranslated_suspects(source: list[str], draft: list[str], glossary: dict[st
     """Taslakta kalmış İngilizce kelimeler: kaynakta küçük harfle geçen ya da unvan/ad öbeklerinde sık geçen sıradan
     kelimeler ("Dean", "Island", "Realm"); sözlükte bilerek aynen bırakılmış adlar ve Türkçede aynı yazılanlar hariç.
     (Eskiden sözlüğün kaynak tarafındaki kelimeler de serbest sayılıyordu; "Dean Ming" bu yüzden yakalanmıyordu.)"""
-    from .quality import _kept_words, leftover_english
+    from .quality import _kept_words, kept_names, leftover_english
 
     src = " ".join(source)
     vocab = set(re.findall(r"\b[a-z]{3,}\b", src))
-    return sorted({w.lower() for w in leftover_english(src, " ".join(draft), vocab, _kept_words(glossary, vocab))})[:30]
+    return sorted({w.lower() for w in leftover_english(src, " ".join(draft), vocab, _kept_words(glossary, vocab),
+                                                       kept_names(glossary))})[:30]
 
 
 class KeyInvalid(FatalError):
@@ -494,6 +495,7 @@ class Translator:
         # 0.6–0.8: anlatımı Türkçe roman diline uyarlayacak esneklik; redaksiyon en çok 0.5 ile daha temkinli.
         self.temperature = DEFAULT_TEMPERATURE
         self.book_notes = ""  # kitaba özel çeviri talimatı (talimat.txt)
+        self.kept_names: set[str] = set()  # kişi adı diye aynen bırakılan adlar (adlar.json; "Myriad Star")
         self.style = ""  # türe göre hazır istem (STYLE_PRESETS anahtarı)
         self._budgets: dict[str, int] = {}  # paket bütçesi model başına (bkz. budget)
         self._learned: dict[str, dict] = {}  # model başına: kaynak birimi başına çıktı token'ı + düşünme ortalaması
@@ -1006,7 +1008,7 @@ class Translator:
         names = quality.name_words((self.memory or {}).get("characters", {}), glossary)
         todo: list[tuple[int, int, dict]] = []
         for k, ((src, _), out) in enumerate(zip(pairs, outs)):
-            found, extra = quality.paragraph_issues(src, out, self.lang, glossary, vocab, names)
+            found, extra = quality.paragraph_issues(src, out, self.lang, glossary, vocab, names, self.kept_names)
             for i, (sp, issues) in sorted(found.items()):
                 item = {"source": sp, "draft": out.paragraphs[i], "issues": issues}
                 if i in extra:
@@ -1087,7 +1089,7 @@ class Translator:
         """Karşılığında kaynak dilde kelime kalmış sözlük kayıtlarını yeniden çevirtir; düzeltilen kayıtları döndürür."""
         from . import quality
 
-        bad = quality.suspicious_glossary(glossary, vocab)
+        bad = quality.suspicious_glossary(glossary, vocab, self.kept_names)
         if not bad:
             return {}
         self.log(f"  sözlükte kaynak dilde kalmış {len(bad)} karşılık düzeltiliyor: {', '.join(list(bad)[:6])}")
@@ -1110,7 +1112,9 @@ class Translator:
                 continue
             for t in data.get("new_terms") or []:
                 src, tgt = (t.get("source") or "").strip(), (t.get("target") or "").strip()
-                if src in bad and tgt and tgt != bad[src]:
+                if src in bad and tgt == src:  # model kişi adı diye aynen bıraktı: bir daha sorulmaz
+                    self.kept_names.add(src)
+                elif src in bad and tgt and tgt != bad[src]:
                     out[src] = tgt
         return out
 
