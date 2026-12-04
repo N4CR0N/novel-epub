@@ -500,3 +500,9 @@ def test_store_keeps_confirmed_names(tmp_path):
     assert st.load_names() == set()
     st.save_names({"Myriad Star", "Coldmoon"})
     assert st.load_names() == {"Myriad Star", "Coldmoon"}
+
+
+def test_english_address_titles_are_caught():
+    vocab = {"brother", "said"}
+    assert quality.leftover_english("Brother White Avian said.", "Brother White Avian dedi.", vocab,
+                                    phrases=["White Avian"]) == ["Brother"]
