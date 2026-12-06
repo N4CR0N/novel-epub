@@ -70,7 +70,13 @@ class BookStore:
         (self.dir / "ham").mkdir(parents=True, exist_ok=True)
         (self.dir / self.tr_kind).mkdir(parents=True, exist_ok=True)
         if novel is not None:
-            _write_json(self.dir / "kitap.json", novel.to_dict())
+            data, meta = novel.to_dict(), self.dir / "kitap.json"
+            try:  # elle eklenen alanlar (okura gösterilen ad "display_title", hayran çevirisi bilgileri) korunur
+                old = json.loads(meta.read_text("utf-8")) if meta.exists() else {}
+                data = {**{k: v for k, v in old.items() if k not in data}, **data}
+            except ValueError:
+                pass
+            _write_json(meta, data)
 
     def _p(self, kind: str, index: int) -> Path:
         return self.dir / kind / f"{index:05d}.json"

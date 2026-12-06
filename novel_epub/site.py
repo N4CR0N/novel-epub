@@ -113,6 +113,9 @@ class Library:
             d = json.loads(p.read_text("utf-8"))
         except (OSError, ValueError):
             return None
+        if d.get("display_title") and d.get("display_title") != d.get("title"):
+            # okura gösterilen ad ("Solo Leveling"); kaynaktaki ad ("I Alone Level-Up") aramada bulunur
+            d = {**d, "orig_title": d.get("title") or "", "title": d["display_title"]}
         self._meta[slug] = (mt, d)
         return d
 
@@ -194,7 +197,8 @@ class Library:
                 added = (self.root / slug / "kitap.json").stat().st_ctime
             except OSError:
                 added = 0.0
-            out.append({"slug": slug, "title": m.get("title") or slug, "author": m.get("author") or "",
+            out.append({"slug": slug, "title": m.get("title") or slug, "orig_title": m.get("orig_title") or "",
+                        "author": m.get("author") or "",
                         "genres": m.get("genres") or "", "genre_list": genres_of(m), "origin": origin_of(m),
                         "description": m.get("description") or "",
                         "cover_url": m.get("cover_url") or "", "total": total, "done": done, "pct": pct,
@@ -369,7 +373,8 @@ def browse_books(books: list[dict], status: str = "", genres: list[str] | None =
         out = [b for b in out if b["origin"] == origin]
     if q:
         ql = q.lower()
-        out = [b for b in out if ql in b["title"].lower() or ql in b["author"].lower()]
+        out = [b for b in out if ql in b["title"].lower() or ql in b.get("orig_title", "").lower()
+               or ql in b["author"].lower()]
     keys = {"guncel": lambda b: -b["last"], "oran": lambda b: (-b["pct"], -b["done"]),
             "bolum": lambda b: -b["total"], "ad": lambda b: b["title"].lower(), "yeni": lambda b: -b["added"],
             "puan": lambda b: (-b.get("score", 0), -b.get("score_n", 0)), "favori": lambda b: -b.get("favs", 0),
