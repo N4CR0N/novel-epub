@@ -13,7 +13,7 @@ Depo herkese açık (MIT lisansı): gizli bilgi, kişisel bilgi, sunucu adresi a
 - `gelistir.bat` (Windows): .venv kurar, uygulamayı **kaynak koddan** pencerede açar. Kod değişince pencereyi kapat-aç.
 - Elle: `python -m venv .venv && .venv\Scripts\pip install -r requirements.txt pywebview pytest`, sonra
   `.venv\Scripts\python uygulama.py` (pencere) ya da `python -m novel_epub` (tarayıcıda, 127.0.0.1:5000).
-- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 207 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
+- Testler: `.venv\Scripts\python -m pytest -q` (ağsız; şu an 208 test; `tests/conftest.py` istemciye erişim anahtarını ekler). Her değişiklikte çalıştır, kırmızıyla push etme.
 - Veri klasörü: exe/kaynak klasöründe `kutuphane/` varsa orası; yoksa `Belgeler\Novel EPUB` (eski sürüm) varsa o, yoksa
   `Belgeler\WebNovel Downloader & Translator` (`NOVEL_EPUB_HOME` ile değişir).
   İçinde: `kutuphane/<kaynak>-<kitap>/` (ham/, ceviri[-dil]/, ceviri_eski/, sozluk[-dil].json, hafiza[-dil].json,
@@ -138,6 +138,7 @@ Aynı kitaba ikinci iş açılmaz (409 + süren işin id'si; `pipeline._ACTIVE_B
   Keşfet `/kitaplar` (çeviri durumu, köken tahmini `origin_of`, türler `GENRES_TR` Türkçe adlarla, çoklu seçim VE;
   sıralama güncel/oran/bölüm/ad/yeni; arama), `/listem` (okunanlar + `site-veri/liste.json` okuyacaklarım), ana sayfada
   son güncellenenler (kitap başına son bölüm + 24 saatte eklenen), türler, çevirisi sürenler/tamamlananlar.
+  Okura gösterilen ad: kitap.json `display_title` (ör. novelfull'daki "I Alone Level-Up" → "Solo Leveling"; kaynaktaki ad `orig_title` olarak aramada bulunur); `BookStore` kitap.json'u yeniden yazarken elle eklenen alanları korur.
   Kapaklar ilk istekte `site-veri/kapak/`'a indirilir, yoksa SVG yer tutucu.
   Topluluk (`community.py`, `site-veri/topluluk.db` SQLite): favoriler, 1–5 puan, kitap ve bölüm yorumları (tek seviye
   yanıt, beğeni, spoiler, sahibi siler; dakikada 5/günde 150), okunan bölümler, profil (`/profil/<ad>`: okudukları,

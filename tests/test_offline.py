@@ -1313,3 +1313,17 @@ def test_english_left_in_translation_is_turkified_in_glossary_and_chapters(tmp_p
     job._english_left(Tr(), src, out, glossary, store)
     assert out[1].paragraphs[0] == "Starquix Efendisi'ne nehir kıyısında Göksel Hükümdar Myriad Star ile rastladı."
     assert glossary == {"Celestial Thearch Myriad Star": "Göksel Hükümdar Myriad Star", "Lord Starquix": "Starquix Efendisi"}
+
+
+def test_book_display_title_survives_refresh(tmp_path):
+    import json
+    from novel_epub.models import Novel
+    from novel_epub.store import BookStore
+
+    n = Novel(url="https://novelfull.com/i-alone-level-up.html", title="I Alone Level-Up", source="novelfull")
+    st = BookStore(tmp_path, n)
+    meta = st.dir / "kitap.json"
+    meta.write_text(json.dumps({**json.loads(meta.read_text("utf-8")), "display_title": "Solo Leveling"}), "utf-8")
+    BookStore(tmp_path, n)  # yeni çalıştırma kitap.json'u kaynaktan yeniden yazar
+    d = json.loads(meta.read_text("utf-8"))
+    assert d["display_title"] == "Solo Leveling" and d["title"] == "I Alone Level-Up"
