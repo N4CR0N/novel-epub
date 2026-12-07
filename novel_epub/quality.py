@@ -1027,6 +1027,11 @@ OMITTED = "atlanmış kaynak paragrafı"
 
 
 _CJK_CHARS = re.compile(r"[぀-ヿ㐀-鿿가-힯]+")
+# Kaynak sitenin bozduğu kesir/işaret çeviriye "?" olarak geçmiş: "diğer ? kayboldu", "ruh kökünün ?'ini"
+_BROKEN_Q = re.compile(r"(?:\s\?\s+[a-zçğıöşü])|(?:\s\?['’]?[a-zçğıöşü])|(?:[a-zçğıöşü]\?[a-zçğıöşü])")
+# "ağız dolusu ruhsal enerji tükürdü": İngilizce "spat out a mouthful of qi" kalıbının kelimesi kelimesine çevirisi
+_LITERAL_SPIT = re.compile(r"(?i)(?:ağız dolusu\s+(?:\w+\s+){0,2}(?:ruhsal enerji|enerji|qi|nefes|sis|duman|hava|ışık)"
+                           r"|(?:ruhsal enerji|enerji|\bqi\b|nefes|\bsis\b|duman|kılıç ışığı)[^.!?\n]{0,30}?(?:tükür|püskürt))")
 
 
 def stray_cjk(text: str, source: str) -> list[str]:
@@ -1091,6 +1096,12 @@ def paragraph_issues(src: Chapter, out: Chapter, lang: str, glossary: dict[str, 
             old = archaic_words(p)
             if old:
                 found.append("eski/ağdalı kelime; bugünkü Türkçeyle yaz: " + ", ".join(f"{w} → {r}" for w, r in old))
+        if _BROKEN_Q.search(p):
+            found.append("cümlenin içinde anlamsız '?' var (kaynakta bozulmuş sayı/işaret): bağlamdan çıkarılabiliyorsa yaz, "
+                         "yoksa 'bir kısmı', 'geri kalanı' gibi genel ifadeyle düzelt")
+        if lang == "tr" and _LITERAL_SPIT.search(p):
+            found.append("kelimesi kelimesine çeviri: enerji/nefes/sis tükürülmez, püskürtülmez, 'ağız dolusu' olmaz — "
+                         "'ağzından … üfledi', 'soluğuyla … saldı' gibi doğal Türkçeyle yaz")
         if lang not in ("zh", "ja", "ko"):
             stray = stray_cjk(p, src_all)
             if stray:
