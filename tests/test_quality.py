@@ -560,3 +560,27 @@ def test_foreign_word_leak_is_flagged():
     tf = TypoFinder(collections.Counter({"plakayı": 30}), FakeSpeller())
     assert tf.foreign("plakayı erit comenzar etmişti", "the liquid began to melt the plate") == ["comenzar"]
     assert tf.foreign("comenzar dedi", "he said comenzar") == []  # kaynakta da geçiyor
+
+
+def test_literal_spit_out_qi_is_flagged():
+    from novel_epub.models import Chapter
+
+    src = Chapter(1, "c", "u", ["Wang Lin opened his mouth and spat out a mouthful of spiritual energy."])
+    bad = Chapter(1, "c", "u", ["Wang Lin ağzını açtı ve ağız dolusu ruhsal enerji tükürdü."])
+    ok = Chapter(1, "c", "u", ["Wang Lin ağzını açtı ve ağzından ruhsal enerji üfledi."])
+    blood = Chapter(1, "c", "u", ["Wang Lin ağız dolusu kan kustu."])
+    issues = lambda out: quality.paragraph_issues(src, out, "tr", {}, set())[0]
+    assert any("kelimesi kelimesine" in x for x in issues(bad)[0][1])
+    assert not any("kelimesi kelimesine" in x for v in issues(ok).values() for x in v[1])
+    assert not any("kelimesi kelimesine" in x for v in issues(blood).values() for x in v[1])
+
+
+def test_broken_question_mark_is_flagged():
+    from novel_epub.models import Chapter
+
+    src = Chapter(1, "c", "u", ["The other ? disappeared and he could only devour ? of the root."])
+    bad = Chapter(1, "c", "u", ["Diğer ? kayboldu ve kökün ?'ini yutabildi."])
+    ok = Chapter(1, "c", "u", ["Ne oldu? Kimse bilmiyordu."])
+    issues = lambda out: quality.paragraph_issues(src, out, "tr", {}, set())[0]
+    assert any("anlamsız '?'" in x for x in issues(bad)[0][1])
+    assert not any("anlamsız" in x for v in issues(ok).values() for x in v[1])
