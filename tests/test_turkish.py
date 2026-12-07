@@ -84,3 +84,16 @@ def test_no_morphology_means_no_particle_check(monkeypatch):
 
     monkeypatch.setattr(spelling, "_MORPH", False)
     assert spelling.Speller("tr").joined_particles({"yorulmuşki"}) == {}
+
+
+def test_professional_practices_in_prompts():
+    tr = translator.Translator({"gemini": "x"}, "gemini-x", "tr")
+    tr.self_edit = True
+    system = tr._config({"type": "object"})["system"]
+    assert "22." in system and "24." in system and "sesli okuyormuş gibi" in system and "{target}" not in system
+    assert "D19." in system
+    edit = tr._config({"type": "object"}, translator.EDIT_PROMPT)["system"]
+    assert "13. Çalışma sırası" in edit
+    hints = " ".join(turkish.phrase_hints("A figure appeared. The expert broke the seal. Heavens! You trash!"))
+    assert "silüet" in hints and "mühür" in hints and "gökler" in hints and "işe yaramaz" in hints
+    assert "işe yaramaz" not in " ".join(turkish.phrase_hints("Don't waste time."))
