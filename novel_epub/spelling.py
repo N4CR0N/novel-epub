@@ -1,7 +1,12 @@
 """Çeviride yazım hatası adayları (Türkçe): hunspell'in tanımadığı ve kitabın çevirisinde sık geçen bir kelimeye bir harf
 uzaklıktaki nadir kelimeler ("koçup" → koşup, "çezti" → çekti, "reisiinin" → reisinin). Hunspell'in Türkçe sözlüğü
 çekimli biçimlerin bir kısmını tanımadığından tek başına yetmez; kitabın kendi kelime sıklığıyla birlikte aday çıkarılır,
-düzeltmeye model karar verir. hunspell + tr_TR sözlüğü yoksa (masaüstü uygulaması) hiçbir şey yapmaz."""
+düzeltmeye model karar verir. hunspell + tr_TR sözlüğü yoksa (masaüstü uygulaması) hiçbir şey yapmaz.
+
+Zeyrek (Zemberek'in Python/Rust biçimbilim çözümleyicisi; yalnız sunucuda kurulu, `pip install zeyrek`) varsa Türkçe
+çekimli biçimleri gerçekten çözümler: hunspell'in tanımadığı ama Türkçede geçerli kelimeler aday olmaktan çıkar
+(isabet artar), ayrıca bitişik yazılmış bağlaç ve soru eki bulunur ("yorulmuşki" → yorulmuş ki, "oğlunada" → oğluna
+da, "geldinmi" → geldin mi; GECTurk'ün CONJ_DE_SEP / CONJ_KI_SEP kuralları)."""
 
 from __future__ import annotations
 
@@ -24,13 +29,65 @@ FOREIGN_DICTS = ("es_ES", "pt_BR", "fr_FR", "it_IT", "de_DE")
 _NON_TR_LETTERS = re.compile(r"[áéíóúñãõàèìòùäëïêôœß]")
 
 
+_MORPH = None  # zeyrek.MorphAnalyzer (ilk kullanımda; yoksa False)
+# Bitişik yazılmış bağlaç/soru eki: kelimenin kendisi çözümlenemiyor ama eki atılınca çözümleniyor
+_PARTICLES = ("misiniz", "mısınız", "musunuz", "müsünüz", "miyim", "mıyım", "muyum", "müyüm", "misin", "mısın", "musun",
+              "müsün", "miydi", "mıydı", "muydu", "müydü", "da", "de", "ki", "mi", "mı", "mu", "mü")
+
+
+def morph():
+    """Zeyrek çözümleyicisi ya da None (kurulu değilse)."""
+    global _MORPH
+    if _MORPH is None:
+        try:
+            import logging
+
+            import zeyrek
+
+            logging.getLogger("zeyrek").setLevel(logging.ERROR)
+            _MORPH = zeyrek.MorphAnalyzer()
+        except Exception:  # kurulu değil ya da sözlüğü yüklenemedi
+            _MORPH = False
+    return _MORPH or None
+
+
 class Speller:
     def __init__(self, lang: str = "tr"):
         code = {"tr": "tr_TR"}.get(lang)
         self.dict = _find_dict(code) if code else None
-        self.ok = bool(self.dict and shutil.which("hunspell"))
-        self.foreign = [d for d in (_find_dict(c) for c in FOREIGN_DICTS) if d] if self.ok else []
+        self.morph = morph() if lang == "tr" else None
+        self.hunspell = bool(self.dict and shutil.which("hunspell"))
+        self.ok = self.hunspell or self.morph is not None
+        self.foreign = [d for d in (_find_dict(c) for c in FOREIGN_DICTS) if d] if self.hunspell else []
         self._known: dict[str, dict[str, bool]] = {}
+        self._parsed: dict[str, bool] = {}
+
+    def analyzable(self, w: str) -> bool:
+        """Zeyrek kelimeyi geçerli bir Türkçe biçim olarak çözümlüyor mu (zeyrek yoksa True)."""
+        if self.morph is None:
+            return True
+        if w not in self._parsed:
+            try:
+                res = self.morph.analyze(w)
+                self._parsed[w] = any(p.pos != "Unk" for r in res for p in r)
+            except Exception:
+                self._parsed[w] = True
+        return self._parsed[w]
+
+    def joined_particles(self, words) -> dict[str, str]:
+        """{bitişik yazılmış kelime: ayrı yazılışı} ("yorulmuşki" → "yorulmuş ki"). Yalnız zeyrek varsa."""
+        if self.morph is None:
+            return {}
+        out = {}
+        for w in words:
+            if len(w) < 5 or self.analyzable(w):
+                continue
+            for suf in _PARTICLES:
+                stem = w[:-len(suf)]
+                if w.endswith(suf) and len(stem) >= 3 and self.analyzable(stem):
+                    out[w] = f"{stem} {suf}"
+                    break
+        return out
 
     def _check(self, dic: str, words) -> set[str]:
         known = self._known.setdefault(dic, {})
@@ -47,13 +104,14 @@ class Speller:
         return {w for w in words if known.get(w) is False}
 
     def misspelled(self, words) -> set[str]:
-        """Sözlüğün tanımadığı kelimeler (sonuçlar önbellekte)."""
-        return self._check(self.dict, words) if self.ok else set()
+        """Sözlüğün tanımadığı kelimeler (sonuçlar önbellekte). Zeyrek varsa onun çözümlediği biçimler sayılmaz."""
+        bad = self._check(self.dict, words) if self.hunspell else set(words)
+        return {w for w in bad if not self.analyzable(w)} if self.morph is not None else bad
 
     def foreign_words(self, words) -> set[str]:
         """Türkçe sözlükte olmayıp İspanyolca/Portekizce/Fransızca/İtalyanca/Almanca sözlükte olan ya da bu dillerin
         harflerini (á, ñ, ã, ê…) taşıyan kelimeler."""
-        if not self.ok:
+        if not self.hunspell:
             return set()
         nottr = self.misspelled(words)
         out = {w for w in nottr if _NON_TR_LETTERS.search(w)}
@@ -106,6 +164,10 @@ class TypoFinder:
         src = source.lower()
         words = {w for w in WORD.findall(text) if len(w) >= 5 and self.counts.get(w, 0) <= self.rare and w not in src}
         return sorted(self.speller.foreign_words(words))[:6]
+
+    def particles(self, text: str) -> dict[str, str]:
+        """Bitişik yazılmış bağlaç/soru eki ("biliyorumki" → "biliyorum ki"); zeyrek yoksa boş."""
+        return self.speller.joined_particles({w for w in WORD.findall(text) if self.counts.get(w, 0) <= self.rare})
 
     def suspects(self, text: str) -> dict[str, str]:
         """{şüpheli kelime: büyük olasılıkla kastedilen kelime}."""

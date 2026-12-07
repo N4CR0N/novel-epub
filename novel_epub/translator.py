@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from . import turkish
 from .models import Chapter
 
 DEFAULT_MODEL = "gemini-flash-latest"
@@ -84,9 +85,10 @@ T6. Oyun/sistem seviyeleri: "Lv. 10", "Level 10" → "Seviye 10" (kısaltma yok)
 T7. Unvanlı adlarda unvan Türkçe, ad kaynaktaki gibi: Brother/Sister X → Kardeş X, Senior Brother X → Kıdemli Kardeş X, Daoist X → Daocu X, Fellow Daoist → Daocu dostum, Progenitor X → Ata X, Master X → Usta X (Brother White Avian → Kardeş White Avian). İngilizce unvanı aynen bırakma.
 T8. Yazım (TDK): özel adlara gelen çekim ekleri kesmeyle ayrılır (Meng Chuan'ın, Myriad Star'a); kurum adlarına ve dil adlarına gelen ekler ayrılmaz (Türkçede, İngilizceden). Bağlaç olan "de/da" ve "ki" ile soru eki "mi" ayrı yazılır (Sen de mi geldin? Demek ki biliyordu.). Doğru yazımlar: hiçbir, her şey, bir şey, birkaç, herhangi, hiç kimse, şu an, yalnız, yanlış.
 T9. Noktalama: konuşmayı tırnak içinde ver ("…" dedi.); tırnak içindeki konuşmaya ayrıca konuşma çizgisi koyma; konuşmanın sonundaki nokta, soru ve ünlem tırnağın içinde kalır; üç nokta "…" tek işaret olarak yazılır.
-T10. Çeviri kokusunu gider: İngilizcedeki "a/an"ı her yerde "bir" diye çevirme; iyelik eki yetiyorsa "onun/benim/senin" yazma ("Elini kaldırdı", "Onun elini kaldırdı" değil); "tarafından"lı edilgen yerine etken cümle kur ("Kapıyı muhafız açtı"); "bir şekilde", "aniden", "bir şey" gibi kalıpları her cümlede tekrarlama; "ki" ile uzayan yan cümleleri sıfat-fiille kur ("Gördüğü adam"); "he could see" gibi yapıları bağlama göre sade fiille ver ("gördü", "görebildi" değil); İngilizce cümle sırasını değil Türkçenin doğal sırasını kullan, gerekirse uzun cümleyi böl.
+T10. Çeviri kokusunu gider: İngilizcedeki "a/an"ı her yerde "bir" diye çevirme; iyelik eki yetiyorsa "onun/benim/senin" yazma ("Elini kaldırdı", "Onun elini kaldırdı" değil); "tarafından"lı edilgen yerine etken cümle kur ("Kapıyı muhafız açtı"); "bir şekilde", "aniden", "bir şey" gibi kalıpları her cümlede tekrarlama ("soğuk bir şekilde" → "soğukça", "mutlu bir şekilde" → "sevinçle", "sessiz bir şekilde" → "sessizce"; "aniden" yerine yer yer "birden", "ansızın" ya da hiç); "couldn't help but" → "kendini … alamadı" ("yardım edemedi ama" asla); "ki" ile uzayan yan cümleleri sıfat-fiille kur ("Gördüğü adam"); "he could see" gibi yapıları bağlama göre sade fiille ver ("gördü", "görebildi" değil); İngilizce cümle sırasını değil Türkçenin doğal sırasını kullan, gerekirse uzun cümleyi böl.
 T11. Kalıpları kelimesi kelimesine çevirme. "Spat out a mouthful of spiritual energy/qi/breath/mist" → "ağzından … ruhsal enerji üfledi" / "soluğuyla … saldı" (enerji, nefes, sis tükürülmez, püskürtülmez; "ağız dolusu" yalnız kan, su gibi şeyler için). Kan için "ağzından kan boşandı / kan kustu", alev için "ağzından alev püskürttü" doğaldır.
 T12. Kaynakta sayı ya da işaret yerine bozuk "?" görürsen ("the other ? disappeared", "devour ? of his spirit root": kaynak sitenin bozduğu ⅓, ½, % gibi işaretler) çeviriye "?" koyma: bağlamdan açıkça çıkıyorsa yaz, çıkmıyorsa "bir kısmı", "geri kalanı" gibi genel bir ifade kullan.
+T13. "phrase_hints" alanı, bu metinde geçen kalıp ve deyimlerin doğal Türkçe karşılıklarıdır: anlam ve sahne uyuyorsa bunları (ya da aynı doğallıkta bir karşılığı) kullan, kelimesi kelimesine çevirme; sözlükteki ("glossary") karşılık her zaman önce gelir. Çeviriye ekleme ya da açıklama yazma.
 """
 
 EDIT_PROMPT = """Sen web novel çevirilerinde uzman, deneyimli bir {target} editörsün. Her bölüm için kaynak metin ("source") ve taslak çeviri ("draft") verilir. Taslağı kaynağa göre düzelt ve son hâlini ver.
@@ -183,6 +185,9 @@ Tek geçiş: bu istekte hem çevirmen hem editörsün. Önce çeviriyi taslak ol
 TURKISH_EDIT_RULES = """
 Türkçeye özel: anlatım -dı/-di ile olsun ("-maktadır" ve geniş zamanla kalmış anlatımı düzelt); kardeş/yakın dost/yaşıt arasında "sen", ast→üst "siz"; başlık "Bölüm M: X" (kaynakta cilt yoksa "Cilt" ekleme); "Lv. N" → "Seviye N". Osmanlıca kökenli eski kelimeleri (talebe, ekseriyet, muvaffak, addetmek, icra etmek, kaide, hakiki, tesir, idrak, fevkalade, kâfi, istirahat, gelgelelim, zira, lakin) bugünkü karşılıklarıyla değiştir. Yazım: özel ada gelen çekim eki kesmeyle (Meng Chuan'ın), bağlaç "de/da", "ki" ve soru eki "mi" ayrı; hiçbir, her şey, bir şey, birkaç. Çeviri kokusu: gereksiz "bir", "onun/benim", "tarafından"lı edilgen ve tekrar eden "bir şekilde/aniden" kalıplarını sadeleştir.
 """
+
+PHRASE_HINT_NOTE = (' "phrase_hints" varsa metindeki kalıpların doğal Türkçe karşılıklarıdır; kelimesi kelimesine çevrilmiş '
+                    'kalıbı bunlarla düzelt (sözlük önce gelir).\n')
 
 # Türkçe dışındaki hedef diller için dilin kendi yazım/üslup gelenekleri (çeviri, redaksiyon ve onarım istemlerine eklenir).
 # Unvan çevrilir, kişi adı kaynaktaki gibi kalır kuralı her dilde geçerlidir.
@@ -606,11 +611,11 @@ class Translator:
         model = model or self.model
         instruction = system.format(target=self.target)
         if self.lang == "tr":
-            instruction += TURKISH_RULES if system is SYSTEM_PROMPT else TURKISH_EDIT_RULES
+            instruction += (TURKISH_RULES + turkish.GRAMMAR) if system is SYSTEM_PROMPT else (TURKISH_EDIT_RULES + turkish.GRAMMAR_SHORT + PHRASE_HINT_NOTE)
         elif self.lang in LANG_RULES and system in (SYSTEM_PROMPT, EDIT_PROMPT, POLISH_PROMPT):
             instruction += f"\n\n{self.target} yazım ve üslup kuralları: " + LANG_RULES[self.lang] + "\n"
         if system is SYSTEM_PROMPT and getattr(self, "self_edit", False):
-            instruction += SELF_EDIT_RULES + (TURKISH_EDIT_RULES if self.lang == "tr" else "")
+            instruction += SELF_EDIT_RULES + (TURKISH_EDIT_RULES + turkish.GRAMMAR_SHORT if self.lang == "tr" else "")
         preset = STYLE_PRESETS.get(getattr(self, "style", ""))
         if preset and system is SYSTEM_PROMPT:
             instruction += "\n\n" + preset["text"].format(target=self.target)
@@ -770,6 +775,13 @@ class Translator:
         while len(address) > MAX_MEMORY_CHARACTERS:
             address.pop(next(iter(address)))
 
+    def hints(self, source_text: str, limit: int = 24) -> dict:
+        """Kaynakta geçen kalıpların Türkçe karşılıkları (yalnız hedef Türkçe iken; yoksa boş)."""
+        if self.lang != "tr":
+            return {}
+        h = turkish.phrase_hints(source_text, limit)
+        return {"phrase_hints": h} if h else {}
+
     def repair(self, src: Chapter, out: Chapter, glossary: dict[str, str]) -> Chapter:
         """Çeviride kaynak dilde kalmış paragrafları tek istekte yeniden çevirip yerine koyar.
 
@@ -782,7 +794,7 @@ class Translator:
         self.log(f"  {out.index}. bölümde {len(bad)} paragraf çevrilmeden kalmış; onarılıyor")
         todo = [out.paragraphs[i] for i in bad]
         payload = {"chapter_title": "", "glossary": relevant_glossary(glossary, " ".join(todo)),
-                   **self.memory_context(" ".join(todo)),
+                   **self.memory_context(" ".join(todo)), **self.hints(" ".join(src.paragraphs)),
                    "context": out.paragraphs[max(0, bad[0] - 3):bad[0]], "paragraphs": todo}
         try:
             data = self._call(payload)
@@ -820,6 +832,7 @@ class Translator:
                 "chapter_title": ch.title if i == 0 else "",
                 "glossary": gl,
                 **self.memory_context(text + " " + ch.title),
+                **self.hints(text),
                 "context": ctx,
                 **({"next_context": lookahead} if lookahead and i == len(chunks) - 1 else {}),
                 "paragraphs": chunk,
@@ -982,6 +995,7 @@ class Translator:
         payload = {
             "glossary": relevant_glossary(glossary, text + " " + " ".join(c.title for c in chs)),
             **self.memory_context(text),
+            **self.hints(text, 40),
             "context": list(context[-4:]),
             **({"next_context": lookahead} if lookahead else {}),
             "chapters": [{"chapter_title": c.title, "paragraphs": c.paragraphs} for c in chs],
@@ -1062,6 +1076,7 @@ class Translator:
                 continue
             text = " ".join(t[2]["source"] + " " + t[2]["draft"] for t in part)
             payload = {"glossary": relevant_glossary(glossary, text), **self.memory_context(text),
+                       **self.hints(" ".join(t[2]["source"] for t in part)),
                        "items": [t[2] for t in part]}
             try:
                 data = self._call(payload, POLISH_SCHEMA, bad_retries=0, system=POLISH_PROMPT)
@@ -1242,6 +1257,7 @@ class Translator:
         payload = {
             "glossary": relevant_glossary(glossary, text),
             **self.memory_context(text + " " + " ".join(" ".join(d.paragraphs) for d in drafts)),
+            **self.hints(text, 40),
             **({"context": list(context[-4:])} if context else {}),
             "chapters": [{"source_title": s.title, "draft_title": d.title, "source": s.paragraphs, "draft": d.paragraphs,
                           **({"possibly_untranslated": u} if self.lang != "en" and (u := untranslated_suspects(s.paragraphs, d.paragraphs, glossary)) else {})}

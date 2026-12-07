@@ -1033,6 +1033,28 @@ _BROKEN_Q = re.compile(r"(?:\s\?\s+[a-zçğıöşü])|(?:\s\?['’]?[a-zçğıö
 _LITERAL_SPIT = re.compile(r"(?i)(?:ağız dolusu\s+(?:\w+\s+){0,2}(?:ruhsal enerji|enerji|qi|nefes|sis|duman|hava|ışık)"
                            r"|(?:ruhsal enerji|enerji|\bqi\b|nefes|\bsis\b|duman|kılıç ışığı)[^.!?\n]{0,30}?(?:tükür|püskürt))")
 
+# İngilizce kalıbın kelimesi kelimesine Türkçesi → doğal karşılık (kitaplarda sayıldı: "bir sonraki an" 1270,
+# "ifadesi büyük ölçüde değişti" 496, "yüzü çirkinleşti" 250, "kafa derisi uyuştu" 232, "ölüm arıyorsun" 122).
+CALQUES: list[tuple[re.Pattern, str]] = [(re.compile(p, re.I), t) for p, t in [
+    (r"\b[Bb]ir sonraki an(da)?\b", "'bir sonraki an' → 'hemen ardından', 'bir an sonra'"),
+    (r"\b(ifadesi|yüz ifadesi|ifadeleri) (büyük ölçüde|büyük oranda|ciddi şekilde|aniden|bir anda) değişti", "'ifadesi büyük ölçüde değişti' → 'yüzünün rengi attı', 'yüzü bembeyaz kesildi', 'yüzü karardı'"),
+    (r"\b(yüzü|ifadesi|ifadeleri|yüz ifadesi) çirkin(leşti| bir hal| bir hâl)", "'yüzü çirkinleşti' (his face turned ugly) → 'yüzü asıldı', 'yüzü karardı', 'surat astı'"),
+    (r"kafa derisi(nin)? (uyuş|karıncalan)", "'kafa derisi uyuştu' (scalp went numb) → 'tüyleri diken diken oldu'"),
+    (r"\bölüm(ü)? (mü )?arıyor", "'ölüm arıyorsun' (courting death) → 'Canına mı susadın?', 'ölümüne susamış'"),
+    (r"yüz(ünü|ümüzü|ümü|lerini)? kaybet", "'yüz kaybetmek' (lose face) → 'rezil olmak', 'itibarını yitirmek'"),
+    (r"yumruk(larını|unu)? (birleştir|kavuştur)", "'yumruklarını birleştirdi' (cupped his fists) → 'yumruğunu avucuna dayayıp selam verdi'"),
+    (r"soğuk (bir )?hava (çekti|soludu|içine çekti)", "'soğuk hava çekti' (sucked in a cold breath) → 'soluğu kesildi', 'nefesi tıkandı'"),
+    (r"(zayıf|belli belirsiz) bir şekilde gülümse|zayıfça gülümse", "'zayıfça gülümsedi' (smiled faintly) → 'hafifçe gülümsedi'"),
+    (r"(bir atış|bir vuruş) atla", "'kalbi bir atış atladı' → 'yüreği hop etti'"),
+    (r"yardım edeme(di|zdi|yerek|diler)\b[^.!?]{0,6}\b(ama|fakat)|kendine yardım edeme", "'yardım edemedi ama' (couldn't help but) → 'kendini … alamadı', 'elinde olmadan'"),
+    (r"soğuk bir şekilde homurdan", "'soğuk bir şekilde homurdandı' (snorted coldly) → 'soğuk bir sesle Hıh! dedi', 'burnundan soludu'"),
+]]
+
+
+def calques(text: str) -> list[str]:
+    """Paragraftaki bilinen kelimesi kelimesine çevrilmiş kalıplar için düzeltme önerileri."""
+    return [hint for rx, hint in CALQUES if rx.search(text)]
+
 
 def stray_cjk(text: str, source: str) -> list[str]:
     """Çeviriye karışmış, kaynakta geçmeyen CJK parçaları ("Mid不高 bulanıklığı"): zayıf modeller kelimenin ortasında
@@ -1102,6 +1124,8 @@ def paragraph_issues(src: Chapter, out: Chapter, lang: str, glossary: dict[str, 
         if lang == "tr" and _LITERAL_SPIT.search(p):
             found.append("kelimesi kelimesine çeviri: enerji/nefes/sis tükürülmez, püskürtülmez, 'ağız dolusu' olmaz — "
                          "'ağzından … üfledi', 'soluğuyla … saldı' gibi doğal Türkçeyle yaz")
+        if lang == "tr" and (cq := calques(p)):
+            found.append("kelimesi kelimesine çeviri: " + "; ".join(cq))
         if lang not in ("zh", "ja", "ko"):
             stray = stray_cjk(p, src_all)
             if stray:
@@ -1116,6 +1140,11 @@ def paragraph_issues(src: Chapter, out: Chapter, lang: str, glossary: dict[str, 
             if bad:
                 found.append("yazım hatası olabilir: " + ", ".join(f"{w} ({r}?)" for w, r in list(bad.items())[:6])
                              + " — kelime gerçekten yanlışsa doğrusunu yaz, doğruysa olduğu gibi bırak")
+            joined = typos.particles(p) if hasattr(typos, "particles") else {}
+            if joined:
+                found.append("yazım: bağlaç (de/da, ki) ve soru eki (mi) ayrı yazılır: "
+                             + ", ".join(f"{w} → {r}" for w, r in list(joined.items())[:6])
+                             + " (bulunma ekiyse ses uyumuyla bitişik: herkeste, kitapta)")
         if lang != "en" and latin_src and sp:
             left = leftover_english(sp, p, vocab, kept, phrases)
             if left:

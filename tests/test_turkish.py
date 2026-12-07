@@ -1,0 +1,86 @@
+"""Türkçe dil bilgisi başvurusu, kalıp ipuçları, kelimesi kelimesine çeviri denetimi ve bitişik bağlaç denetimi."""
+from novel_epub import quality, turkish, translator
+from novel_epub.models import Chapter
+
+
+def test_phrase_hints_pick_only_idioms_in_source():
+    src = ('"Hmph! You are courting death!" He cupped his fists. His scalp went numb, and the next moment he '
+           "couldn't help but laugh.")
+    hints = turkish.phrase_hints(src)
+    joined = " ".join(hints)
+    assert "Canına mı susadın" in joined and "Hıh" in joined and "tüyleri diken diken" in joined
+    assert "selam verdi" in joined and "hemen ardından" in joined and "kendini" in joined
+    assert "kuğu" not in joined  # kaynakta olmayan kalıp gelmez
+    assert turkish.phrase_hints("He walked home.") == []
+    assert len(turkish.phrase_hints(src, limit=2)) == 2
+
+
+def test_grammar_and_hints_reach_turkish_prompts_only():
+    tr = translator.Translator({"gemini": "x"}, "gemini-x", "tr")
+    system = tr._config({"type": "object"})["system"]
+    assert "D3." in system and "T13." in system
+    edit = tr._config({"type": "object"}, translator.POLISH_PROMPT)["system"]
+    assert "phrase_hints" in edit and "D3." not in edit and "Dil bilgisi:" in edit
+    assert tr.hints("You are courting death") == {"phrase_hints": [turkish.phrase_hints("courting death")[0]]}
+    de = translator.Translator({"gemini": "x"}, "gemini-x", "de")
+    assert "D3." not in de._config({"type": "object"})["system"] and de.hints("courting death") == {}
+
+
+def test_phrase_hints_go_into_translation_payload():
+    tr = translator.Translator({"gemini": "x"}, "gemini-x", "tr")
+    sent = []
+
+    def fake_call(payload, *a, **k):
+        sent.append(payload)
+        return {"paragraphs": ["Canına mı susadın?"], "title": "Bölüm 1", "new_terms": []}
+
+    tr._call = fake_call
+    tr.translate_chapter(Chapter(1, "Chapter 1", "u", ["You are courting death!"]), {}, [])
+    assert "phrase_hints" in sent[0] and "Canına" in sent[0]["phrase_hints"][0]
+
+
+def test_calques_are_flagged_for_review():
+    assert quality.calques("Bir sonraki anda kılıç indi.")
+    assert quality.calques("Yüzü çirkinleşti ve kafa derisi uyuştu.")[1].startswith("'kafa derisi")
+    assert quality.calques("Hemen ardından kılıç indi.") == []
+    src = Chapter(1, "Chapter 1", "u", ["The next moment, the sword fell."])
+    out = Chapter(1, "Bölüm 1", "u", ["Bir sonraki an kılıç indi."])
+    found, _ = quality.paragraph_issues(src, out, "tr", {}, set())
+    assert any("kelimesi kelimesine" in x for x in found[0][1])
+
+
+class _FakeMorph:
+    """Zeyrek yerine: listedeki kelimeleri çözümler."""
+    known = {"yorulmuş", "oğluna", "geldin", "evdeki", "kitapta", "geldiğinde", "koşup"}
+
+    class P:
+        def __init__(self, pos):
+            self.pos = pos
+
+    def analyze(self, w):
+        return [[self.P("Noun" if w in self.known else "Unk")]]
+
+
+def test_joined_particles_with_morphology(monkeypatch):
+    from novel_epub import spelling
+
+    monkeypatch.setattr(spelling, "_MORPH", _FakeMorph())
+    sp = spelling.Speller("tr")
+    assert sp.ok
+    got = sp.joined_particles({"yorulmuşki", "oğlunada", "geldinmi", "evdeki", "kitapta", "xyzde"})
+    assert got == {"yorulmuşki": "yorulmuş ki", "oğlunada": "oğluna da", "geldinmi": "geldin mi"}
+    # zeyrek'in tanıdığı çekimli biçim yazım hatası adayı sayılmaz
+    sp.hunspell = False
+    assert sp.misspelled({"geldiğinde", "koçup"}) == {"koçup"}
+    import collections
+
+    tf = spelling.TypoFinder(collections.Counter({"koşup": 40}), sp)
+    assert tf.suspects("koçup gitti") == {"koçup": "koşup"} and tf.particles("Demek yorulmuşki.") == {
+        "yorulmuşki": "yorulmuş ki"}
+
+
+def test_no_morphology_means_no_particle_check(monkeypatch):
+    from novel_epub import spelling
+
+    monkeypatch.setattr(spelling, "_MORPH", False)
+    assert spelling.Speller("tr").joined_particles({"yorulmuşki"}) == {}
