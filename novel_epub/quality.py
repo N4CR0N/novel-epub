@@ -1144,7 +1144,7 @@ def paragraph_issues(src: Chapter, out: Chapter, lang: str, glossary: dict[str, 
             if joined:
                 found.append("yazım: bağlaç (de/da, ki) ve soru eki (mi) ayrı yazılır: "
                              + ", ".join(f"{w} → {r}" for w, r in list(joined.items())[:6])
-                             + " (bulunma ekiyse ses uyumuyla bitişik: herkeste, kitapta)")
+                             + " (bulunma eki ya da sıfat yapan -ki ise bitişik kalır: herkeste, kitapta, pagodadaki)")
         if lang != "en" and latin_src and sp:
             left = leftover_english(sp, p, vocab, kept, phrases)
             if left:
