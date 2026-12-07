@@ -67,6 +67,8 @@ _TR_FIX = [
     (r"her hangi", "herhangi"), (r"pekçok", "pek çok"), (r"şuan", "şu an"), (r"malesef", "maalesef"),
     (r"yanlız", "yalnız"), (r"yalnış", "yanlış"), (r"herkez", "herkes"), (r"orjinal", "orijinal"),
     (r"birdaha", "bir daha"), (r"hergün", "her gün"), (r"herzaman", "her zaman"), (r"birsürü", "bir sürü"),
+    (r"birden bire", "birdenbire"), (r"herbiri", "her biri"), (r"herbir", "her bir"), (r"tabiki", "tabii ki"),
+    (r"tabi ki", "tabii ki"), (r"hiçbirşey", "hiçbir şey"), (r"herşeyi", "her şeyi"), (r"birşeyi", "bir şeyi"),
     (r"demekki", "demek ki"), (r"kaldıki", "kaldı ki"), (r"yeterki", "yeter ki"), (r"bilmemki", "bilmem ki"),
     # "hiç bir araya/arada" doğru ("hiç" + "bir araya"); öteki "hiç bir" kullanımları "hiçbir"
     ("hiç bir(?! ara(?:ya|da)(?![\\wçğıöşü]))", "hiçbir"),
