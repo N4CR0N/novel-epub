@@ -514,3 +514,31 @@ def test_breaks_names():
     assert not quality.breaks_names("Lord Thousand Machinations", "Lord Thousand Machinations", names)
     assert quality.breaks_names("Daoist Goldensnake", "Daoist Altın Yılan")
     assert not quality.breaks_names("Daoist Goldensnake", "Daocu Goldensnake")
+
+
+def test_stray_cjk_in_turkish_output_is_flagged():
+    from novel_epub import translator
+    from novel_epub.models import Chapter
+
+    src = ["She suppressed the nausea in her stomach."]
+    out = ["Mid不高 bulanıklığını bastırdı."]
+    assert quality.stray_cjk(out[0], src[0]) == ["不高"]
+    assert translator.untranslated_paragraphs(src, out, "tr") == [0]
+    assert translator.untranslated_paragraphs(["He wrote 李 on paper."], ["Kâğıda 李 yazdı."], "tr") == []
+    found, _ = quality.paragraph_issues(Chapter(1, "c", "u", src), Chapter(1, "c", "u", out), "tr", {}, set())
+    assert any("Çince" in x for x in found[0][1])
+
+
+def test_typo_finder_uses_book_frequency_and_dictionary():
+    import collections
+    from novel_epub.spelling import TypoFinder
+
+    class FakeSpeller:
+        ok = True
+
+        def misspelled(self, words):
+            return {w for w in words if w in {"koçup", "duyurla", "nadirdı"}}
+
+    counts = collections.Counter({"koşup": 50, "koçup": 1, "duyurla": 1, "nadirdi": 40, "nadirdı": 1})
+    tf = TypoFinder(counts, FakeSpeller())
+    assert tf.suspects("dışarı koçup kustu, nadirdı ve ilahi duyurla") == {"koçup": "koşup", "nadirdı": "nadirdi"}
