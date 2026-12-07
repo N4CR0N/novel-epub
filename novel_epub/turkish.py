@@ -31,6 +31,7 @@ D14. Söz dizimi: yüklem sondadır; anlatıda devrik cümle kurma, diyalogda do
 D15. Anlatım bozukluklarından kaçın: gereksiz sözcük (geri iade, yeniden tekrar, kısaca özetle, en son → son, karşılıklı paslaşmak), özne-yüklem uyumsuzluğu, ortak öge yanlışı ("Onu sevdi ve güvendi" → "Onu sevdi ve ona güvendi"), aynı cümlede aynı kelimenin tekrarı, anlamca çelişen sözcükler ("kesinlikle belki").
 D16. Ünlem ve yansıma sesler Türkçe yazılır: Hmph/Humph → Hıh, Tsk → Cık (ya da Tıh), Huh? → Ha?, Hm → Hım, Ahem → Öhöm, Pfft → Pff, Hehe/Haha olduğu gibi, Ugh → Of / Ah, Ouch → Ay / Ah, Wow → Vay, Boom → Bum / Güm, Bang → Pat / Güm, Crack → Çat, Swish/Whoosh → Vın / Fış, Thud → Güm, Rumble → Gürültü / gümbürtü, Drip → Damla damla. Tekrarlanan harfle uzatmayı abartma (Aaah yerine Aah).
 D17. Hitap: Türkçede hitap virgülle ayrılır (Usta, lütfen bekleyin.). "Mr./Mrs./Miss X" → "X Bey / X Hanım" (genç kadına "Hanım" ya da yalnız ad), "Sir" → "efendim" (kılıçlı şövalye için "Sör X"), "Young Master" → "Genç Efendi", "Your Majesty" → "Majesteleri", "Your Highness" → "Yüce Prens", "Prensim" (soyluya göre), "Your Excellency" → "Ekselansları". Aynı karakter için kitap boyunca aynı hitap.
+D19. Konuşma dili ve anlatı dili ayrıdır: anlatı sade ve çağdaş; diyalogda karakterin sesi korunur (yaşlı bir usta ağırbaşlı ve resmî ama bugünün Türkçesiyle konuşur, sokak çocuğu argo ve kısa konuşur, kibirli genç efendi küçümseyici konuşur). Küfür ve hakaret kaynaktaki sertlikte kalır, ne yumuşatılır ne ağırlaştırılır ("Damn it" → "Lanet olsun", "bastard" → "piç/alçak" bağlama göre, "brat" → "velet").
 D18. Dolgu sözcükler: "Actually" her yerde "aslında" değildir (çoğu yerde atılır); "Just" → "sadece" yerine bağlama göre "az önce / tam / yalnızca / öylece"; "Even" → "bile"; "Still" → "hâlâ / yine de"; "Then" → çoğunlukla bağlaçla ("Sonra" her cümlenin başında olmaz); "Suddenly" → bir paragrafta bir kez ve "birden" de olabilir; "Couldn't help but" → "kendini tutamadı / elinde olmadan" ya da doğrudan fiil; "began to" → çoğu yerde doğrudan fiil ("ağlamaya başladı" yerine bağlama göre "ağladı"); "slowly" → "yavaşça"; "nodded" → "başını salladı"; "shook his head" → "başını iki yana salladı".
 """
 
@@ -145,6 +146,31 @@ IDIOMS: list[tuple[str, str]] = [
     (r"\b(damn it|dammit|darn it)\b", "damn it → \"Lanet olsun!\", \"Kahretsin!\""),
     (r"\b(no way|impossible)!", "No way!/Impossible! → \"Olamaz!\", \"İmkânsız!\""),
     (r"\bas expected\b", "as expected → \"beklendiği gibi\", \"tahmin ettiği gibi\""),
+    # Çok anlamlı kelimeler: sözlükteki ilk anlam bu türde çoğu zaman yanlıştır
+    (r"\b(an? |the |powerful |peak |top )?experts?\b", "expert (güçlü dövüşçü/kültivatör) → \"usta\", \"güçlü biri\", \"kudretli\" (\"uzman\" değil)"),
+    (r"\b(a |the |dark |black |tall )?figures? (appeared|emerged|flashed|stood|shot)\b|\b(a|the) (blurry |dark |black )?figure\b", "figure (insan) → \"silüet\", \"karaltı\", \"biri\" (\"figür\" değil)"),
+    (r"\b(the )?(seal|seals|sealing) (formation|technique|array|was|broke|on)\b|\bbroke the seal\b", "seal → \"mühür\" (\"fok\" değil)"),
+    (r"\bfortuitous encounters?\b|\b(great |good )?fortune\b", "fortune / fortuitous encounter → \"kısmet\", \"talih\", \"büyük fırsat\"; para anlamındaysa \"servet\""),
+    (r"\b(cultivation |higher |next |great )?realms?\b", "realm (kültivasyon aşaması) → \"aşama\", \"âlem\" (yer anlamında \"diyar\"); sözlükteki karşılık önce gelir"),
+    (r"\bcomprehend(ed|ing|s)?\b|\bcomprehension\b", "comprehend (Dao/teknik) → \"kavramak\", \"anlamak\" (\"idrak etmek\" değil)"),
+    (r"\b(sudden |an )?insights?\b|\benlighten(ed|ment)\b", "insight / enlightenment → \"kavrayış\", \"aydınlanma\""),
+    (r"\b(divine |spiritual )?sense\b", "(divine/spiritual) sense → \"ilahi algı\", \"ruhsal algı\" (\"his\" değil); \"sensed\" → \"sezdi\", \"hissetti\""),
+    (r"\bthe heavens?\b|\bheavens\b","the heavens → \"gökler\", \"gök\"; ünlemde \"Gökler adına!\"; Hristiyan \"cennet\" anlamı yok"),
+    (r"\bbody\b.{0,40}\b(tempering|refining|cultivation)\b|\b(physical )?bod(y|ies) (tempering|refining|cultivation)\b", "body tempering/refining → \"beden güçlendirme\", \"beden arıtma\" (\"vücut temperleme\" değil)"),
+    (r"\b(pill|medicinal) (furnace|cauldron)\b", "pill furnace → \"hap kazanı\", \"simya kazanı\""),
+    (r"\b(inheritance|legacy)\b", "inheritance (usta/kadim mirası) → \"miras\""),
+    (r"\b(present|presence)\b.{0,25}\b(everyone|all|elders?|disciples)\b|\beveryone present\b", "everyone present → \"orada bulunan herkes\", \"oradakilerin hepsi\" (\"mevcut herkes\" değil)"),
+    (r"\bfellow\b(?! daoist)", "fellow → bağlama göre \"herif\", \"adam\", \"dostum\", \"arkadaş\""),
+    (r"\b(little )?brat\b", "brat → \"velet\""),
+    (r"\b(this |that )?(old geezer|old fogey|old thing)\b", "old geezer → \"moruk\", \"ihtiyar\""),
+    (r"\b(young lady|missy|lass)\b", "young lady / lass → \"genç hanım\", \"kızım\" (konuşana göre)"),
+    (r"\bjunior\b(?! (brother|sister))", "this junior (kendinden söz ederken) → alçakgönüllü bir tonla \"ben\" (\"bu naçiz\" gibi eski söz değil)"),
+    (r"\bsenior\b(?! (brother|sister))", "senior (hitap) → \"büyüğüm\", \"kıdemli\", \"üstat\" (kitap boyunca aynı)"),
+    (r"\bpowerhouses?\b", "powerhouse → \"güçlü\", \"kudretli usta\", \"zirvedeki güç\""),
+    (r"\b(you|this|a|little|useless) (trash|waste|garbage|cripple)\b","trash/waste/cripple (aşağılama) → \"işe yaramaz\", \"beceriksiz\", \"sakat\" (bağlama göre)"),
+    (r"\bspatial (ring|bag|storage)\b|\bstorage ring\b|\binterspatial ring\b", "spatial/storage ring → \"uzay yüzüğü\" (sözlükteki karşılık önce gelir)"),
+    (r"\b(formation|array)s?\b", "formation/array (büyülü düzen) → \"dizi\", \"düzen\" (sözlükteki karşılık önce gelir; askerî düzen ise \"saf\")"),
+    (r"\bintent\b", "sword/killing intent → \"kılıç iradesi\", \"öldürme niyeti\" (sözlükteki karşılık önce gelir)"),
 ]
 
 _IDIOM_RX = [(re.compile(p, re.I), t) for p, t in IDIOMS if t]
