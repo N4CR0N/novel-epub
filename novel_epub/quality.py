@@ -1097,6 +1097,10 @@ def paragraph_issues(src: Chapter, out: Chapter, lang: str, glossary: dict[str, 
                 found.append("çeviriye yanlışlıkla Çince/Japonca/Korece yazı karışmış: " + ", ".join(stray)
                              + " — kaynağa göre doğru Türkçe kelimeyle yaz")
         if typos is not None and lang == "tr":
+            alien = typos.foreign(p, src_all) if hasattr(typos.speller, "foreign_words") else []
+            if alien:
+                found.append("çeviriye başka dilden kelime karışmış: " + ", ".join(alien)
+                             + " — kaynağa göre doğru Türkçesiyle yaz (Türkçede yerleşik bir kelimeyse bırak)")
             bad = typos.suspects(p)
             if bad:
                 found.append("yazım hatası olabilir: " + ", ".join(f"{w} ({r}?)" for w, r in list(bad.items())[:6])

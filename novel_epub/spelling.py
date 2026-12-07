@@ -11,32 +11,60 @@ import shutil
 import subprocess
 from pathlib import Path
 
-WORD = re.compile(r"(?<![\w'’])[a-zçğıöşüâîû]{3,}(?![\w'’])")
+WORD = re.compile(r"(?<![\w'’])[a-zçğıöşüâîûáéíóúñãõàèìòùäëïêôœß]{3,}(?![\w'’])")
 _DICT_DIRS = ("/usr/share/hunspell", "/usr/share/myspell", "/usr/share/myspell/dicts")
+
+
+def _find_dict(code: str) -> str | None:
+    return next((f"{d}/{code}" for d in _DICT_DIRS if Path(f"{d}/{code}.dic").exists()), None)
+
+
+# Zayıf modeller çeviriye başka dillerden kelime karıştırabiliyor ("plakayı erit comenzar etmişti")
+FOREIGN_DICTS = ("es_ES", "pt_BR", "fr_FR", "it_IT", "de_DE")
+_NON_TR_LETTERS = re.compile(r"[áéíóúñãõàèìòùäëïêôœß]")
 
 
 class Speller:
     def __init__(self, lang: str = "tr"):
         code = {"tr": "tr_TR"}.get(lang)
-        self.dict = next((f"{d}/{code}" for d in _DICT_DIRS if code and Path(f"{d}/{code}.dic").exists()), None)
+        self.dict = _find_dict(code) if code else None
         self.ok = bool(self.dict and shutil.which("hunspell"))
-        self._known: dict[str, bool] = {}
+        self.foreign = [d for d in (_find_dict(c) for c in FOREIGN_DICTS) if d] if self.ok else []
+        self._known: dict[str, dict[str, bool]] = {}
 
-    def misspelled(self, words) -> set[str]:
-        """Sözlüğün tanımadığı kelimeler (sonuçlar önbellekte)."""
-        if not self.ok:
-            return set()
-        todo = sorted({w for w in words if w not in self._known})
+    def _check(self, dic: str, words) -> set[str]:
+        known = self._known.setdefault(dic, {})
+        todo = sorted({w for w in words if w not in known})
         if todo:
             try:
-                out = subprocess.run(["hunspell", "-d", self.dict, "-l"], input="\n".join(todo), capture_output=True,
+                out = subprocess.run(["hunspell", "-d", dic, "-l"], input="\n".join(todo), capture_output=True,
                                      text=True, timeout=120).stdout.split()
             except (OSError, subprocess.SubprocessError):
                 return set()
             bad = set(out)
             for w in todo:
-                self._known[w] = w not in bad
-        return {w for w in words if self._known.get(w) is False}
+                known[w] = w not in bad
+        return {w for w in words if known.get(w) is False}
+
+    def misspelled(self, words) -> set[str]:
+        """Sözlüğün tanımadığı kelimeler (sonuçlar önbellekte)."""
+        return self._check(self.dict, words) if self.ok else set()
+
+    def foreign_words(self, words) -> set[str]:
+        """Türkçe sözlükte olmayıp İspanyolca/Portekizce/Fransızca/İtalyanca/Almanca sözlükte olan ya da bu dillerin
+        harflerini (á, ñ, ã, ê…) taşıyan kelimeler."""
+        if not self.ok:
+            return set()
+        nottr = self.misspelled(words)
+        out = {w for w in nottr if _NON_TR_LETTERS.search(w)}
+        rest = nottr - out
+        for dic in self.foreign:
+            if not rest:
+                break
+            ok = rest - self._check(dic, rest)
+            out |= ok
+            rest -= ok
+        return out
 
 
 def word_counts(paragraph_lists) -> collections.Counter:
@@ -72,6 +100,12 @@ class TypoFinder:
     @property
     def ok(self) -> bool:
         return self.speller.ok
+
+    def foreign(self, text: str, source: str = "") -> list[str]:
+        """Çeviriye karışmış başka dilden kelimeler (kitapta nadir, kaynakta geçmiyor, 5+ harf)."""
+        src = source.lower()
+        words = {w for w in WORD.findall(text) if len(w) >= 5 and self.counts.get(w, 0) <= self.rare and w not in src}
+        return sorted(self.speller.foreign_words(words))[:6]
 
     def suspects(self, text: str) -> dict[str, str]:
         """{şüpheli kelime: büyük olasılıkla kastedilen kelime}."""
