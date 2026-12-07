@@ -542,3 +542,21 @@ def test_typo_finder_uses_book_frequency_and_dictionary():
     counts = collections.Counter({"koşup": 50, "koçup": 1, "duyurla": 1, "nadirdi": 40, "nadirdı": 1})
     tf = TypoFinder(counts, FakeSpeller())
     assert tf.suspects("dışarı koçup kustu, nadirdı ve ilahi duyurla") == {"koçup": "koşup", "nadirdı": "nadirdi"}
+
+
+def test_foreign_word_leak_is_flagged():
+    import collections
+    from novel_epub.spelling import TypoFinder
+
+    class FakeSpeller:
+        ok = True
+
+        def misspelled(self, words):
+            return set()
+
+        def foreign_words(self, words):
+            return {w for w in words if w in {"comenzar", "basicamente"}}
+
+    tf = TypoFinder(collections.Counter({"plakayı": 30}), FakeSpeller())
+    assert tf.foreign("plakayı erit comenzar etmişti", "the liquid began to melt the plate") == ["comenzar"]
+    assert tf.foreign("comenzar dedi", "he said comenzar") == []  # kaynakta da geçiyor
