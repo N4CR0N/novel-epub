@@ -1026,8 +1026,17 @@ def drop_next_chapter_copy(src: Chapter, out: Chapter, next_src: Chapter) -> tup
 OMITTED = "atlanmış kaynak paragrafı"
 
 
+_CJK_CHARS = re.compile(r"[぀-ヿ㐀-鿿가-힯]+")
+
+
+def stray_cjk(text: str, source: str) -> list[str]:
+    """Çeviriye karışmış, kaynakta geçmeyen CJK parçaları ("Mid不高 bulanıklığı"): zayıf modeller kelimenin ortasında
+    Çince yazıya kayabiliyor. Kaynakta da geçen (adın özgün yazımı gibi) parçalar sayılmaz."""
+    return [m for m in dict.fromkeys(_CJK_CHARS.findall(text)) if m not in source][:5]
+
+
 def paragraph_issues(src: Chapter, out: Chapter, lang: str, glossary: dict[str, str], vocab: set[str],
-                     names: set[str] = frozenset(), name_phrases=()) -> tuple[dict[int, tuple[str, list[str]]], dict[int, list[str]]]:
+                     names: set[str] = frozenset(), name_phrases=(), typos=None) -> tuple[dict[int, tuple[str, list[str]]], dict[int, list[str]]]:
     """Modelle düzeltilecek paragraflar: {çıktı paragrafı sırası: (karşılık gelen kaynak metin, [sorunlar])}.
     Kaynak ve çeviri uzunluklarına göre eşlenir; atlanmış kaynak paragrafı önceki çeviri paragrafına "ardına ekle"
     sorunu olarak, karşılıksız (uydurma/tekrar) çeviri paragrafı "sil" sorunu olarak gelir."""
@@ -1082,6 +1091,16 @@ def paragraph_issues(src: Chapter, out: Chapter, lang: str, glossary: dict[str, 
             old = archaic_words(p)
             if old:
                 found.append("eski/ağdalı kelime; bugünkü Türkçeyle yaz: " + ", ".join(f"{w} → {r}" for w, r in old))
+        if lang not in ("zh", "ja", "ko"):
+            stray = stray_cjk(p, src_all)
+            if stray:
+                found.append("çeviriye yanlışlıkla Çince/Japonca/Korece yazı karışmış: " + ", ".join(stray)
+                             + " — kaynağa göre doğru Türkçe kelimeyle yaz")
+        if typos is not None and lang == "tr":
+            bad = typos.suspects(p)
+            if bad:
+                found.append("yazım hatası olabilir: " + ", ".join(f"{w} ({r}?)" for w, r in list(bad.items())[:6])
+                             + " — kelime gerçekten yanlışsa doğrusunu yaz, doğruysa olduğu gibi bırak")
         if lang != "en" and latin_src and sp:
             left = leftover_english(sp, p, vocab, kept, phrases)
             if left:

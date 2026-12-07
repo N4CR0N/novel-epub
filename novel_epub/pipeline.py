@@ -467,6 +467,12 @@ class Job:
                 results[ch.index] = done or ch
             else:
                 pending.append(ch)
+        if o.lang == "tr" and hasattr(tr, "typos"):  # yazım hatası adayları: kitabın kendi kelime sıklığıyla (hunspell varsa)
+            from .spelling import Speller, TypoFinder, word_counts
+
+            sp = Speller("tr")
+            if sp.ok:
+                tr.typos = TypoFinder(word_counts(r.paragraphs for i, r in results.items() if r is not source.get(i)), sp)
         fresh_book = not any(store.load_tr(c.index) for c in chapters[:50])
         to_edit = [source[i] for i, d in results.items() if o.edit and source[i].paragraphs and not d.edited]
         self.p.done = len(results)

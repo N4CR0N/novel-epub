@@ -445,6 +445,8 @@ def untranslated_paragraphs(source: list[str], out: list[str], lang: str) -> lis
             bad.append(i)
         elif cjk_src and lang not in ("zh", "ja", "ko") and len(CJK_RE.findall(p)) > max(6, len(p) * 0.3):
             bad.append(i)
+        elif not cjk_src and lang not in ("zh", "ja", "ko") and any(c not in src_text for c in CJK_RE.findall(p)):
+            bad.append(i)  # kelimenin ortasına karışmış Çince yazı ("Mid不高"): paragraf yeniden çevrilir
     return bad
 
 
@@ -523,6 +525,7 @@ class Translator:
         self.temperature = DEFAULT_TEMPERATURE
         self.book_notes = ""  # kitaba özel çeviri talimatı (talimat.txt)
         self.kept_names: set[str] = set()  # kişi adı diye aynen bırakılan adlar (adlar.json; "Myriad Star")
+        self.typos = None  # spelling.TypoFinder: kitabın kelime sıklığıyla yazım hatası adayı (hunspell varsa)
         self.style = ""  # türe göre hazır istem (STYLE_PRESETS anahtarı)
         self._budgets: dict[str, int] = {}  # paket bütçesi model başına (bkz. budget)
         self._learned: dict[str, dict] = {}  # model başına: kaynak birimi başına çıktı token'ı + düşünme ortalaması
@@ -1037,7 +1040,8 @@ class Translator:
         names = quality.name_words((self.memory or {}).get("characters", {}), glossary)
         todo: list[tuple[int, int, dict]] = []
         for k, ((src, _), out) in enumerate(zip(pairs, outs)):
-            found, extra = quality.paragraph_issues(src, out, self.lang, glossary, vocab, names, self.kept_names)
+            found, extra = quality.paragraph_issues(src, out, self.lang, glossary, vocab, names, self.kept_names,
+                                                    self.typos)
             for i, (sp, issues) in sorted(found.items()):
                 item = {"source": sp, "draft": out.paragraphs[i], "issues": issues}
                 if i in extra:
