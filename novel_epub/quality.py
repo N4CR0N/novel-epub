@@ -1028,7 +1028,10 @@ OMITTED = "atlanmış kaynak paragrafı"
 
 _CJK_CHARS = re.compile(r"[぀-ヿ㐀-鿿가-힯]+")
 # Kaynak sitenin bozduğu kesir/işaret çeviriye "?" olarak geçmiş: "diğer ? kayboldu", "ruh kökünün ?'ini"
-_BROKEN_Q = re.compile(r"(?:\s\?\s+[a-zçğıöşü])|(?:\s\?['’]?[a-zçğıöşü])|(?:[a-zçğıöşü]\?[a-zçğıöşü])")
+_LOW = "a-zà-öø-ÿçğıöşüāăąćčďēėęěīįķļľłńňņōőœŕřśšťūůűųźżžа-яёіїєґ"
+_BROKEN_Q = re.compile(rf"(?:\s\?\s+[{_LOW}])|(?:\s\?['’]?[{_LOW}])|(?:[{_LOW}]\?[{_LOW}])")
+# Fransızcada "?" önünde boşluk olağandır ("Tu viens ? demanda-t-il"): yalnız kelimeye yapışık bozuk "?" aranır.
+_BROKEN_Q_FR = re.compile(rf"(?:[{_LOW}]\?[{_LOW}])|(?:\s\?['’][{_LOW}])")
 # "ağız dolusu ruhsal enerji tükürdü": İngilizce "spat out a mouthful of qi" kalıbının kelimesi kelimesine çevirisi
 _LITERAL_SPIT = re.compile(r"(?i)(?:ağız dolusu\s+(?:\w+\s+){0,2}(?:ruhsal enerji|enerji|qi|nefes|sis|duman|hava|ışık)"
                            r"|(?:ruhsal enerji|enerji|\bqi\b|nefes|\bsis\b|duman|kılıç ışığı)[^.!?\n]{0,30}?(?:tükür|püskürt))")
@@ -1118,7 +1121,7 @@ def paragraph_issues(src: Chapter, out: Chapter, lang: str, glossary: dict[str, 
             old = archaic_words(p)
             if old:
                 found.append("eski/ağdalı kelime; bugünkü Türkçeyle yaz: " + ", ".join(f"{w} → {r}" for w, r in old))
-        if _BROKEN_Q.search(p):
+        if (_BROKEN_Q_FR if lang == "fr" else _BROKEN_Q).search(p):
             found.append("cümlenin içinde anlamsız '?' var (kaynakta bozulmuş sayı/işaret): bağlamdan çıkarılabiliyorsa yaz, "
                          "yoksa 'bir kısmı', 'geri kalanı' gibi genel ifadeyle düzelt")
         if lang == "tr" and _LITERAL_SPIT.search(p):

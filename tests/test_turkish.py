@@ -15,15 +15,16 @@ def test_phrase_hints_pick_only_idioms_in_source():
     assert len(turkish.phrase_hints(src, limit=2)) == 2
 
 
-def test_grammar_and_hints_reach_turkish_prompts_only():
+def test_turkish_grammar_reaches_turkish_prompts_only():
     tr = translator.Translator({"gemini": "x"}, "gemini-x", "tr")
     system = tr._config({"type": "object"})["system"]
-    assert "D3." in system and "T13." in system
+    assert "D3." in system and "26. \"phrase_hints\"" in system and "T13." not in system
     edit = tr._config({"type": "object"}, translator.POLISH_PROMPT)["system"]
     assert "phrase_hints" in edit and "D3." not in edit and "Dil bilgisi:" in edit
     assert tr.hints("You are courting death") == {"phrase_hints": [turkish.phrase_hints("courting death")[0]]}
     de = translator.Translator({"gemini": "x"}, "gemini-x", "de")
-    assert "D3." not in de._config({"type": "object"})["system"] and de.hints("courting death") == {}
+    assert "D3." not in de._config({"type": "object"})["system"]
+    assert "Canına" not in de.hints("courting death")["phrase_hints"][0]  # Türkçe karşılık değil, anlam açıklaması
 
 
 def test_phrase_hints_go_into_translation_payload():
@@ -97,3 +98,28 @@ def test_professional_practices_in_prompts():
     hints = " ".join(turkish.phrase_hints("A figure appeared. The expert broke the seal. Heavens! You trash!"))
     assert "silüet" in hints and "mühür" in hints and "gökler" in hints and "işe yaramaz" in hints
     assert "işe yaramaz" not in " ".join(turkish.phrase_hints("Don't waste time."))
+
+
+def test_other_languages_get_guide_and_meaning_hints():
+    from novel_epub import styleguide
+
+    assert set(styleguide.LANG_GUIDE) == set(translator.LANG_RULES)
+    de = translator.Translator({"gemini": "x"}, "gemini-x", "de")
+    system = de._config({"type": "object"})["system"]
+    assert "eventuell" in system and "26. " in system and "D3." not in system
+    polish = de._config({"type": "object"}, translator.POLISH_PROMPT)["system"]
+    assert "phrase_hints" in polish and "eventuell" in polish
+    h = de.hints("You are courting death! He cupped his fists. A figure appeared.")["phrase_hints"]
+    assert any("death wish" in x for x in h) and any("salute" in x for x in h) and any("silhouette" in x for x in h)
+    assert de.hints("He walked home.") == {}
+
+
+def test_broken_question_mark_in_other_languages():
+    src = Chapter(1, "Chapter 1", "u", ["The other ? disappeared."])
+    for lang, text in (("de", "Das andere ? verschwand."), ("ru", "Другая ? исчезла.")):
+        out = Chapter(1, "Kapitel 1", "u", [text])
+        found, _ = quality.paragraph_issues(src, out, lang, {}, set())
+        assert any("'?'" in x for x in found[0][1]), lang
+    ok = Chapter(1, "Chapitre 1", "u", ["Tu viens ? demanda-t-il."])
+    found, _ = quality.paragraph_issues(Chapter(1, "Chapter 1", "u", ["Coming? he asked."]), ok, "fr", {}, set())
+    assert not any("'?'" in x for f in found for x in f[1])
