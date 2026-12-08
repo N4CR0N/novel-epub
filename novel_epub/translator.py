@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import turkish
+from . import styleguide, turkish
 from .models import Chapter
 
 DEFAULT_MODEL = "gemini-flash-latest"
@@ -74,6 +74,8 @@ Kurallar:
 22. Metni bozan çevirmen eğilimlerinden kaçın: kaynakta ima edileni açıklama, belirsizi netleştirme, cümleye kaynakta olmayan kelime ekleme; sade metni süsleme, kaba sözü kibarlaştırma, argoyu düzleştirme; canlı, somut imgeyi ("kanı dondu") sönük genel ifadeye ("çok korktu") çevirme. Kelimenin sözlükteki ilk anlamını değil bağlamdaki anlamını seç.
 23. Ritim ve ses: dövüş ve gerilim sahnelerinde kısa, kesik cümleler kısa kalsın; uzun, akan betimleme akışını korusun; paragraf bölünmesini koru. Her karakter "characters" notlarındaki sesiyle konuşsun (kaba kaba, kibar kibar, yaşlı yaşlı); karakterlerin hepsi aynı nötr dille konuşmasın.
 24. Kültürü koru: Doğu Asya ortamındaki öykülere hedef dilin kendi dinine ya da yerel kültürüne özgü ifadeler sokma (Türkçede "Allah", "inşallah", "maşallah", "Hızır gibi"); kaynaktaki Çin/Japon/Kore imgesi anlaşılıyorsa onu koru, anlaşılmıyorsa anlamını ver.
+25. Kaynakta sayı ya da işaret yerine bozuk "?" görürsen ("the other ? disappeared", "devour ? of his spirit root": kaynak sitenin bozduğu ⅓, ½, % gibi işaretler) çeviriye "?" koyma: bağlamdan açıkça çıkıyorsa yaz, çıkmıyorsa "bir kısmı", "geri kalanı" anlamında genel bir ifade kullan.
+26. "phrase_hints" alanı, bu metinde geçen kalıp, deyim ve çok anlamlı kelimelerin anlamı ya da doğal karşılığıdır: anlam ve sahne uyuyorsa {target} dilinde aynı doğallıkta bir karşılıkla ver, kelimesi kelimesine çevirme; sözlükteki ("glossary") karşılık her zaman önce gelir. Çeviriye açıklama ekleme.
 """
 
 # Yalnız hedef Türkçe iken eklenir.
@@ -90,8 +92,6 @@ T8. Yazım (TDK): özel adlara gelen çekim ekleri kesmeyle ayrılır (Meng Chua
 T9. Noktalama: konuşmayı tırnak içinde ver ("…" dedi.); tırnak içindeki konuşmaya ayrıca konuşma çizgisi koyma; konuşmanın sonundaki nokta, soru ve ünlem tırnağın içinde kalır; üç nokta "…" tek işaret olarak yazılır.
 T10. Çeviri kokusunu gider: İngilizcedeki "a/an"ı her yerde "bir" diye çevirme; iyelik eki yetiyorsa "onun/benim/senin" yazma ("Elini kaldırdı", "Onun elini kaldırdı" değil); "tarafından"lı edilgen yerine etken cümle kur ("Kapıyı muhafız açtı"); "bir şekilde", "aniden", "bir şey" gibi kalıpları her cümlede tekrarlama ("soğuk bir şekilde" → "soğukça", "mutlu bir şekilde" → "sevinçle", "sessiz bir şekilde" → "sessizce"; "aniden" yerine yer yer "birden", "ansızın" ya da hiç); "couldn't help but" → "kendini … alamadı" ("yardım edemedi ama" asla); "ki" ile uzayan yan cümleleri sıfat-fiille kur ("Gördüğü adam"); "he could see" gibi yapıları bağlama göre sade fiille ver ("gördü", "görebildi" değil); İngilizce cümle sırasını değil Türkçenin doğal sırasını kullan, gerekirse uzun cümleyi böl.
 T11. Kalıpları kelimesi kelimesine çevirme. "Spat out a mouthful of spiritual energy/qi/breath/mist" → "ağzından … ruhsal enerji üfledi" / "soluğuyla … saldı" (enerji, nefes, sis tükürülmez, püskürtülmez; "ağız dolusu" yalnız kan, su gibi şeyler için). Kan için "ağzından kan boşandı / kan kustu", alev için "ağzından alev püskürttü" doğaldır.
-T12. Kaynakta sayı ya da işaret yerine bozuk "?" görürsen ("the other ? disappeared", "devour ? of his spirit root": kaynak sitenin bozduğu ⅓, ½, % gibi işaretler) çeviriye "?" koyma: bağlamdan açıkça çıkıyorsa yaz, çıkmıyorsa "bir kısmı", "geri kalanı" gibi genel bir ifade kullan.
-T13. "phrase_hints" alanı, bu metinde geçen kalıp ve deyimlerin doğal Türkçe karşılıklarıdır: anlam ve sahne uyuyorsa bunları (ya da aynı doğallıkta bir karşılığı) kullan, kelimesi kelimesine çevirme; sözlükteki ("glossary") karşılık her zaman önce gelir. Çeviriye ekleme ya da açıklama yazma.
 """
 
 EDIT_PROMPT = """Sen web novel çevirilerinde uzman, deneyimli bir {target} editörsün. Her bölüm için kaynak metin ("source") ve taslak çeviri ("draft") verilir. Taslağı kaynağa göre düzelt ve son hâlini ver.
@@ -190,8 +190,8 @@ TURKISH_EDIT_RULES = """
 Türkçeye özel: anlatım -dı/-di ile olsun ("-maktadır" ve geniş zamanla kalmış anlatımı düzelt); kardeş/yakın dost/yaşıt arasında "sen", ast→üst "siz"; başlık "Bölüm M: X" (kaynakta cilt yoksa "Cilt" ekleme); "Lv. N" → "Seviye N". Osmanlıca kökenli eski kelimeleri (talebe, ekseriyet, muvaffak, addetmek, icra etmek, kaide, hakiki, tesir, idrak, fevkalade, kâfi, istirahat, gelgelelim, zira, lakin) bugünkü karşılıklarıyla değiştir. Yazım: özel ada gelen çekim eki kesmeyle (Meng Chuan'ın), bağlaç "de/da", "ki" ve soru eki "mi" ayrı; hiçbir, her şey, bir şey, birkaç. Çeviri kokusu: gereksiz "bir", "onun/benim", "tarafından"lı edilgen ve tekrar eden "bir şekilde/aniden" kalıplarını sadeleştir.
 """
 
-PHRASE_HINT_NOTE = (' "phrase_hints" varsa metindeki kalıpların doğal Türkçe karşılıklarıdır; kelimesi kelimesine çevrilmiş '
-                    'kalıbı bunlarla düzelt (sözlük önce gelir).\n')
+PHRASE_HINT_NOTE = (' "phrase_hints" varsa metindeki kalıpların anlamı ya da doğal karşılığıdır; kelimesi kelimesine çevrilmiş '
+                    'kalıbı bunlara göre düzelt (sözlük önce gelir).\n')
 
 # Türkçe dışındaki hedef diller için dilin kendi yazım/üslup gelenekleri (çeviri, redaksiyon ve onarım istemlerine eklenir).
 # Unvan çevrilir, kişi adı kaynaktaki gibi kalır kuralı her dilde geçerlidir.
@@ -617,7 +617,10 @@ class Translator:
         if self.lang == "tr":
             instruction += (TURKISH_RULES + turkish.GRAMMAR) if system is SYSTEM_PROMPT else (TURKISH_EDIT_RULES + turkish.GRAMMAR_SHORT + PHRASE_HINT_NOTE)
         elif self.lang in LANG_RULES and system in (SYSTEM_PROMPT, EDIT_PROMPT, POLISH_PROMPT):
-            instruction += f"\n\n{self.target} yazım ve üslup kuralları: " + LANG_RULES[self.lang] + "\n"
+            instruction += (f"\n\n{self.target} yazım ve üslup kuralları: " + LANG_RULES[self.lang] + "\n"
+                            + (f"{self.target} çeviri kılavuzu: " + styleguide.LANG_GUIDE[self.lang] + "\n"
+                               if self.lang in styleguide.LANG_GUIDE else "")
+                            + ("" if system is SYSTEM_PROMPT else PHRASE_HINT_NOTE))
         if system is SYSTEM_PROMPT and getattr(self, "self_edit", False):
             instruction += SELF_EDIT_RULES.format(target=self.target) + (TURKISH_EDIT_RULES + turkish.GRAMMAR_SHORT if self.lang == "tr" else "")
         preset = STYLE_PRESETS.get(getattr(self, "style", ""))
@@ -780,10 +783,9 @@ class Translator:
             address.pop(next(iter(address)))
 
     def hints(self, source_text: str, limit: int = 24) -> dict:
-        """Kaynakta geçen kalıpların Türkçe karşılıkları (yalnız hedef Türkçe iken; yoksa boş)."""
-        if self.lang != "tr":
-            return {}
-        h = turkish.phrase_hints(source_text, limit)
+        """Kaynakta geçen kalıpların karşılıkları: Türkçede hazır Türkçe karşılık, diğer dillerde anlam açıklaması."""
+        h = (turkish.phrase_hints(source_text, limit) if self.lang == "tr"
+             else styleguide.phrase_hints_en(source_text, limit))
         return {"phrase_hints": h} if h else {}
 
     def repair(self, src: Chapter, out: Chapter, glossary: dict[str, str]) -> Chapter:

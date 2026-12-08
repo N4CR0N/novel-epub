@@ -2,10 +2,16 @@
 
 **English** · [Türkçe](README.tr.md)
 
-Give it a web novel link or a file: it fetches the full chapter list, downloads and checks every chapter, optionally
-translates them into literary prose with AI (Turkish and 17 other languages), and packs everything into **one EPUB**
-for any e-book reader (Moon+ Reader, ReadEra, Apple Books, Google Play Books…). Word, HTML, TXT or Markdown
-output can be chosen next to the target language.
+Free, open-source **web novel / light novel downloader and AI translator** for Windows and Android. Give it a web
+novel link or a file: it fetches the full chapter list, downloads and checks every chapter, optionally translates them
+into **high-quality, natural literary prose** with AI (Turkish and 17 other languages; Gemini, OpenAI, Claude,
+DeepSeek, OpenRouter, Ollama…), and packs everything into **one EPUB** for any e-book reader (Moon+ Reader, ReadEra,
+Apple Books, Google Play Books…). Word, HTML, TXT or Markdown output can be chosen next to the target language.
+
+Translation quality is the focus: a per-book glossary keeps names and terms consistent over thousands of chapters, a
+story memory keeps each character's voice and forms of address, the model works like a professional translator (draft,
+check against the source, then a final read as a reader), common web novel idioms get natural equivalents instead of
+literal ones, and every batch is checked for skipped paragraphs, leftover source words, literal calques and typos.
 
 ## Install (Windows)
 
