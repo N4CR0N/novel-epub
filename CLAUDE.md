@@ -278,6 +278,6 @@ Aynı kitaba ikinci iş açılmaz (409 + süren işin id'si; `pipeline._ACTIVE_B
   bitmemiş ya da kaynak dilde paragraf kalmış bölümleri `ceviri_eski/`'ye alıp yeniden çevirtir; bitmeyince 1 saat bekler).
   Süreç öldürürken `pkill -f` kullanma (kendi kabuğunu da vurur), PID ver. Kuyruk 2026-11-30'dan beri systemd servisi
   (`novel-kuyruk.service`, Restart=always, açılışta başlar; DevSpace yeniden başlayınca ölmüyor): kuyruk.sh'yi elle
-  başlatma, değişiklikten sonra `systemctl restart novel-kuyruk`. Bellek: 29 Kas'ta OOM öldürdü (shingle önbelleği
+  başlatma, değişiklikten sonra `systemctl restart novel-kuyruk`. Süren seriler (2026-12-09): `tamam.py` bitmiş görünen kitabı, kaynak künyesinde (`site-veri/kaynak-puan.json` info.status) "Completed" değilse ve `kitap.json` 12 saatten eskiyse (her çalıştırmada yeniden yazılır) eksik sayar → kuyruk bölüm listesini yeniler, yeni bölümleri indirip çevirir; sitede favori/okuyor bildirimleri zaten var. Masaüstü uygulamasında otomatik takip yok (aynı linkle Başlat yeni bölümleri alır). Bellek: 29 Kas'ta OOM öldürdü (shingle önbelleği
   50 bin girdi ~2,4 GB) → önbellek 4096.
 - Exe boyutu: Python + PyInstaller ile taban ~12–14 MB görünüyor; ≤10 MB için Rust/Tauri (+ wreq) yeniden yazımı tartışıldı.
