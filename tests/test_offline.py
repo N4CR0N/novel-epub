@@ -1240,7 +1240,11 @@ def test_review_runs_once_several_batches_have_piled_up(tmp_path: Path, monkeypa
 
     class FakeTr:
         def review(self, pairs, glossary, vocab):
+            from novel_epub import quality
+
             reviews.append(len(pairs))
+            for _, o in pairs:
+                o.checked = quality.QUALITY_VERSION
             return [o for _, o in pairs]
 
         def fix_glossary(self, glossary, vocab):
@@ -1327,3 +1331,39 @@ def test_book_display_title_survives_refresh(tmp_path):
     BookStore(tmp_path, n)  # yeni çalıştırma kitap.json'u kaynaktan yeniden yazar
     d = json.loads(meta.read_text("utf-8"))
     assert d["display_title"] == "Solo Leveling" and d["title"] == "I Alone Level-Up"
+
+
+def test_unreviewed_old_chapters_are_reviewed_a_slice_per_run(tmp_path: Path, monkeypatch):
+    """Paket denetimi kaçmış (kota/yeniden başlatma) eski bölümler, çeviri bitince her çalıştırmada bir parça denetlenir."""
+    from novel_epub import pipeline, quality, translator
+    from novel_epub.store import BookStore
+
+    reviews = []
+
+    class FakeTr:
+        def __init__(self, *a, **k):
+            self.model = "sahte"
+
+        def review(self, pairs, glossary, vocab):
+            reviews.append([o.index for _, o in pairs])
+            for _, o in pairs:
+                o.checked = quality.QUALITY_VERSION
+            return [o for _, o in pairs]
+
+        def fix_glossary(self, glossary, vocab):
+            return {}
+
+    monkeypatch.setattr(translator, "GeminiTranslator", FakeTr)
+    store = BookStore(tmp_path, Novel(url="u", title="k", source="t"))
+    src = [Chapter(i, f"c{i}", "u", ["en"]) for i in range(1, 6)]
+    for c in src:
+        store.save_tr(Chapter(c.index, "TR", "u", ["tr"], edited=True))  # çevrilmiş ama denetlenmemiş
+    job = pipeline.Job(pipeline.Options(url="u", translate=True, edit=False, review_backlog=3))
+    job._translate(src, store)
+    assert reviews == [[1, 2, 3]]
+    job = pipeline.Job(pipeline.Options(url="u", translate=True, edit=False, review_backlog=3))
+    job._translate(src, store)
+    assert reviews == [[1, 2, 3], [4, 5]]  # denetlenenler kaydedildi, sıradakiler alındı
+    reviews.clear()
+    job._translate(src, store)
+    assert reviews == []
