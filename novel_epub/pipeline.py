@@ -48,6 +48,10 @@ class Options:
     output: Path = Path("cikti")
     fmt: str = "epub"  # çıktı biçimi: epub / docx / html / txt / md (exporters.FORMATS)
     audit: bool = False  # önceden çevrilmiş bölümleri de kalite denetiminden geçir ("Çeviriyi denetle ve düzelt")
+    # Her çalıştırmada denetlenmemiş (paket denetimi kota/yeniden başlatma yüzünden kaçmış ya da eski) en çok bu kadar
+    # bölümü denetler; 0 = kapalı. Paket denetimi ancak 10 bölüm birikince yapılıyordu: kota bitince ya da süreç
+    # yeniden başlayınca sıradakiler hiç denetlenmeden kalıyordu (Renegade Immortal'da 2090 bölümün 1793'ü).
+    review_backlog: int = 150
     audit_archaic: bool = False  # denetimi yalnız eski/ağdalı kelime geçen bölümlere yap (sözlüğe dokunma; CLI --agdali)
 
 
@@ -708,6 +712,24 @@ class Job:
             except QuotaExhausted as e:
                 stop_reason = str(e)
             review_queue.clear()
+
+        # 4) Denetimden hiç geçmemiş eski bölümler (kota bitince ya da süreç yeniden başlayınca kuyruktan düşenler,
+        #    denetim gelmeden önce çevrilenler): çeviri bittiyse ve kota varsa her çalıştırmada bir parça.
+        if o.translate and o.review_backlog and not o.audit and not stop_reason and not self.p.notice:
+            backlog = [i for i, d in sorted(results.items())
+                       if d is not source[i] and getattr(d, "checked", 0) < quality.QUALITY_VERSION]
+            if backlog:
+                left = len(backlog)
+                backlog = backlog[:o.review_backlog]
+                self.log(f"Denetlenmemiş {left} eski bölüm var; bu çalıştırmada {len(backlog)} tanesi denetleniyor")
+                self.p.phase = f"denetleniyor ({tr.model})"
+                for j in range(0, len(backlog), 30):
+                    self._check_cancel()
+                    try:
+                        review(backlog[j:j + 30], 30)
+                    except QuotaExhausted as e:
+                        stop_reason = str(e)
+                        break
 
         if stop_reason:
             if not results:

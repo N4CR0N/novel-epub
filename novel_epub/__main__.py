@@ -35,6 +35,8 @@ def main() -> None:
                     help="yalnız eski/ağdalı kelime geçen bölümleri denetle ve sadeleştir (sözlüğe dokunmaz)")
     ap.add_argument("--denetle", action="store_true",
                     help="Önceden çevrilmiş bölümleri de denetle ve düzelt (İngilizce kalan kelime, sözlük, eski kelime, eksik çeviri)")
+    ap.add_argument("--eski-denetim", type=int, default=150,
+                    help="Her çalıştırmada denetlenmemiş eski bölümlerden en çok kaç tanesi denetlensin (0 = kapalı)")
     a = ap.parse_args()
 
     if not a.url:
@@ -59,7 +61,7 @@ def main() -> None:
         a.bicim = load_settings().get("output_format", "epub")
     opts = Options(url=a.url, start=a.bas, end=a.son, translate=a.cevir, keys=keys, model=model, lang=a.dil,
                    delay=a.bekleme, workers=a.isci, batch=a.toplu, library=Path("kutuphane"), output=Path("cikti"),
-                   fmt=a.bicim, audit=a.denetle or a.agdali, audit_archaic=a.agdali,
+                   fmt=a.bicim, audit=a.denetle or a.agdali, audit_archaic=a.agdali, review_backlog=a.eski_denetim,
                    one_pass=not a.iki_gecis)
     job = Job(opts, on_log=print)
     out = job.run()
