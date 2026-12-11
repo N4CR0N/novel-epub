@@ -1139,7 +1139,9 @@ def paragraph_issues(src: Chapter, out: Chapter, lang: str, glossary: dict[str, 
             if alien:
                 found.append("çeviriye başka dilden kelime karışmış: " + ", ".join(alien)
                              + " — kaynağa göre doğru Türkçesiyle yaz (Türkçede yerleşik bir kelimeyse bırak)")
-            bad = typos.suspects(p)
+            src_low = src_all.lower()
+            # kaynakta da geçen kelime (Çince adın hecesi: "zhi", "pei") yazım hatası değildir
+            bad = {w: r for w, r in typos.suspects(p).items() if not re.search(rf"\b{re.escape(w)}\b", src_low)}
             if bad:
                 found.append("yazım hatası olabilir: " + ", ".join(f"{w} ({r}?)" for w, r in list(bad.items())[:6])
                              + " — kelime gerçekten yanlışsa doğrusunu yaz, doğruysa olduğu gibi bırak")

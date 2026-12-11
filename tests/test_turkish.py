@@ -123,3 +123,17 @@ def test_broken_question_mark_in_other_languages():
     ok = Chapter(1, "Chapitre 1", "u", ["Tu viens ? demanda-t-il."])
     found, _ = quality.paragraph_issues(Chapter(1, "Chapter 1", "u", ["Coming? he asked."]), ok, "fr", {}, set())
     assert not any("'?'" in x for f in found for x in f[1])
+
+
+def test_typo_check_skips_words_found_in_source():
+    class Typos:
+        speller = object()
+
+        def suspects(self, text):
+            return {"zhi": "hiç", "mühri": "mühür"}
+
+    src = Chapter(1, "Chapter 1", "u", ["Zhi took the seal."])
+    out = Chapter(1, "Bölüm 1", "u", ["Zhi mühri aldı."])
+    found, _ = quality.paragraph_issues(src, out, "tr", {}, set(), typos=Typos())
+    issue = next(x for x in found[0][1] if x.startswith("yazım hatası"))
+    assert "mühri" in issue and "zhi" not in issue
