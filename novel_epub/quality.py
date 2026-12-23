@@ -963,6 +963,12 @@ def drop_repeats(src: Chapter, out: Chapter, window: int = 3) -> tuple[Chapter, 
         a, b = t2s.get(j, ()), t2s.get(k, ())
         if (a and b and not set(a) & set(b)) or legit((j,), k):
             continue  # ikisinin de kendi kaynağı var ya da yazar tekrarlamış
+        # Yazarın birbirine benzeyen komşu paragrafları (ör. sorulan yemin ve edilen yemin) tekrar değildir.
+        c = min(a or b or (min(j, len(S) - 1),))
+        around = [_stems5(p) for p in S[max(0, c - 2):c + 4]]
+        if any(min(len(x), len(y)) >= 8 and len(x & y) >= 0.4 * min(len(x), len(y))
+               for n, x in enumerate(around) for y in around[n + 1:n + 3]):
+            continue
         for victim, kept in ((j, k), (k, j)) if b and not a else ((k, j), (j, k)):
             v = _stems5(T[victim])
             near = frozenset().union(*(_stems5(T[x]) for x in range(max(0, victim - 2), min(len(T), victim + 3))
