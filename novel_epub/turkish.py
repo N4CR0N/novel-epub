@@ -145,6 +145,9 @@ IDIOMS: list[tuple[str, str]] = [
     (r"\bwhat the (hell|heck|fuck)\b", "what the hell → \"Bu da ne böyle?\", \"Ne halt…\" (sahnenin tonuna göre)"),
     (r"\b(damn it|dammit|darn it)\b", "damn it → \"Lanet olsun!\", \"Kahretsin!\""),
     (r"\b(no way|impossible)!", "No way!/Impossible! → \"Olamaz!\", \"İmkânsız!\""),
+    (r"\b(reveal|show|display)(ed|ing|s)? (a |an )?(\w+ ){0,3}(smile|expression|look|sneer|grin|gaze|smirk)\b", "revealed a (bitter/strange) smile/expression → doğrudan fiil: \"acı acı gülümsedi\", \"yüzünde tuhaf bir ifade belirdi\" (\"bir ifade sergiledi\" değil)"),
+    (r"\bclasped (his|her|their) (hands|fists) (at|to|toward)", "clasped his hands at X → \"ellerini birleştirip X'i selamladı\""),
+    (r"\bfellow cultivators?\b", "fellow cultivator (aynı tarikattan olmayan kültivatöre hitap) → \"kültivatör dostum\", çoğulu \"kültivatör dostlarım\" (\"tarikattaş\" değil; sözlükteki karşılık önce gelir)"),
     (r"\bas expected\b", "as expected → \"beklendiği gibi\", \"tahmin ettiği gibi\""),
     # Çok anlamlı kelimeler: sözlükteki ilk anlam bu türde çoğu zaman yanlıştır
     (r"\b(an? |the |powerful |peak |top )?experts?\b", "expert (güçlü dövüşçü/kültivatör) → \"usta\", \"güçlü biri\", \"kudretli\" (\"uzman\" değil)"),
