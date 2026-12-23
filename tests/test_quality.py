@@ -584,3 +584,31 @@ def test_broken_question_mark_is_flagged():
     issues = lambda out: quality.paragraph_issues(src, out, "tr", {}, set())[0]
     assert any("anlamsız '?'" in x for x in issues(bad)[0][1])
     assert not any("anlamsız" in x for v in issues(ok).values() for x in v[1])
+
+
+def test_drop_repeats_removes_second_translation_with_synonyms():
+    """İki ayrı çeviri art arda (biri "sen", öteki "siz"; eş anlamlı kelimeler): kaynakta karşılığı olmayan atılır."""
+    from novel_epub.quality import drop_repeats
+    a = ("Mengus'un bakışını fark eden ihtiyar kalfa iç çekti: Yoldaş, bu ihtiyar kalfa seni başkasıyla karıştırdı. "
+         "Umarım gücenmezsin. Arkasını döndü uzaklara doğru yürüdü. Karaltı yaşanmışlıklarla doluydu.")
+    b = ("Mengus'un bakışlarını fark eden ihtiyar kalfa iç çekti şöyle dedi: Yoldaş, bu ihtiyar kalfa sizi başkasıyla "
+         "karıştırdı. Umarım alınmazsınız. Arkasını döndü uzaklara doğru yürüyüp gitti. Karaltı hayatın iniş "
+         "çıkışlarıyla doluydu.")
+    first, last = "Lorem ipsum çarşıdan ayrılıp ıssız sokağa vardı.", "Mengus biraz düşündü ve yavaşça konuştu."
+    s_mid = ("Noticing the gaze of Mengus, the old foreman sighed: Friend, this old foreman mistook you for another. "
+             "I hope you are not offended. He turned and walked into the distance. The shape was full of years.")
+    src = Chapter(1, "c", "u", ["Lorem ipsum left the bazaar and reached a quiet street.", s_mid,
+                                "Mengus thought for a while and spoke slowly."])
+    fixed, n = drop_repeats(src, Chapter(1, "b", "u", [first, a, b, last]))
+    assert n == 1 and len(fixed.paragraphs) == 3 and fixed.paragraphs[0] == first and fixed.paragraphs[-1] == last
+    # Yazar aynı şeyi iki kez yazmışsa (iki ayrı kaynak paragrafı) dokunulmaz.
+    twice = Chapter(1, "c", "u", [src.paragraphs[0], s_mid, s_mid.replace("sighed", "sighed again"), src.paragraphs[2]])
+    assert drop_repeats(twice, Chapter(1, "b", "u", [first, a, b, last]))[1] == 0
+
+
+def test_plural_source_word_left_in_translation_is_caught():
+    from novel_epub.quality import calques, leftover_english
+    assert leftover_english("They sent out the tokens carefully.", "Token'ları dikkatle gönderdiler.", set()) == ["Token"]
+    assert leftover_english("The elements were strong.", "Element güçlüydü.", set()) == []
+    assert calques("Sun Tai acı bir ifade sergiledi.") and calques("Bu figür yaşanmışlıklarla doluydu.")
+    assert not calques("Tam gücünü sergiledi.") and not calques("Önemli figürler toplandı.")

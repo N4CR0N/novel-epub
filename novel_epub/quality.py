@@ -158,6 +158,12 @@ size bile gene tire fare kale alan bale dere kara sade hala nine anne mama papa 
 lord
 """.split())
 
+# Kaynakta yalnız çoğulu geçtiğinde Türkçe sayılan kelimeler ("elements" → "element").
+_PLURAL_SAME = set("""
+element stres kilogram portal nebula reform hisse qilin talisman pound bandit metre litre kart robot tank parti
+detay analiz strateji rapor test imaj port koridor pist plaket panel sensor lazer kristal
+""".split())
+
 # Unvan kelimeleri: ad öbeğinde geçse de çevrilir ("Dean Ming" → "Dekan Ming"). Unvan olmayan sıradan bir kelime bir
 # karakter adının parçasıysa ("Tiger Fussen", robot "Five") ad sayılır ve aynen kalır.
 TITLE_EN = set("""
@@ -268,6 +274,8 @@ def leftover_english(src_text: str, out_text: str, vocab: set[str], kept: set[st
         pat = r"(?<![A-Za-z])" + re.escape(lw) + r"(?![A-Za-z])"
         if lw in COMMON_EN and re.search(pat, src_low) or re.search(pat, src_text):
             found.append(w)
+        elif lw not in _PLURAL_SAME and re.search(pat.replace(re.escape(lw), re.escape(lw) + "s", 1), src_text):
+            found.append(w)  # kaynakta çoğul: "tokens" → "token'ları"
     return found
 
 
@@ -865,17 +873,24 @@ def drop_repeats(src: Chapter, out: Chapter, window: int = 3) -> tuple[Chapter, 
         sonraki atılır.
     (c) kısa bir paragrafın içerik kelimelerinin ≥%85'i 1–2 paragraf ötedeki daha uzun paragrafta var ve kısa olan
         kaynakta hiçbir paragrafa eşlenmiyor (denetimin "atlanmış" sanıp yeniden eklediği çeviri) → kısa olan atılır.
+    (d) benzer uzunlukta iki yakın paragraf içerik kelimelerinin ≥%70'ini paylaşıyor ve birinin kaynakta karşılığı yok
+        ya da ikisi aynı kaynak paragrafına düşüyor (iki ayrı çeviri: "seni karıştırdı" / "sizi karıştırdı", eş anlamlı
+        kelimeler yüzünden (b) eşiğinin altında kalıyordu; Renegade 669) → kaynağı olmayan, yoksa sonraki atılır.
     Kaynakta da aynı yerde tekrar varsa (yazarın tekrarı) dokunmaz. (bölüm, atılan sayısı)."""
     T = out.paragraphs
     if len(T) < 2:
         return out, 0
     cands: list[tuple[tuple[int, ...], int, int]] = []  # (önceki blok, sonraki, atılacak)
     orphan: list[tuple[int, int]] = []  # (c) adayları: (kısa, uzun)
+    twins: list[tuple[int, int]] = []  # (d) adayları: (önceki, sonraki)
     for k in range(len(T)):
         for j in (k + 1, k + 2):
             if j >= len(T):
                 break
             a, b = _stems5(T[k]), _stems5(T[j])
+            lo_n, hi_n = sorted((len(a), len(b)))
+            if lo_n >= 8 and lo_n >= 0.6 * hi_n and len(a & b) >= 0.7 * lo_n:
+                twins.append((k, j))
             short, other = (k, j) if len(a) <= len(b) else (j, k)
             sh, lo = (a, b) if short == k else (b, a)
             if len(sh) >= 8 and len(sh & lo) >= 0.85 * len(sh):
@@ -903,7 +918,7 @@ def drop_repeats(src: Chapter, out: Chapter, window: int = 3) -> tuple[Chapter, 
             if sb and o >= 0.75 * len(sk) and (o >= 0.6 * len(sb) or (w == 1 and o >= 0.8 * len(sk))):
                 cands.append((tuple(range(k - w, k)), k, k))
                 break
-    if not cands and not orphan:
+    if not cands and not orphan and not twins:
         return out, 0  # eşleme pahalı: yalnız aday varsa yapılır
     S = [p for i, p in enumerate(src.paragraphs) if not (i < 2 and _title_line(p, src.index, src.title))]
     t2s: dict[int, tuple[int, ...]] = {}
@@ -942,6 +957,13 @@ def drop_repeats(src: Chapter, out: Chapter, window: int = 3) -> tuple[Chapter, 
             continue
         if not legit((min(short, other),), max(short, other)):
             drop.add(short)
+    for j, k in twins:
+        if j in drop or k in drop or not S:
+            continue
+        a, b = t2s.get(j, ()), t2s.get(k, ())
+        if (a and b and not set(a) & set(b)) or legit((j,), k):
+            continue  # ikisinin de kendi kaynağı var ya da yazar tekrarlamış
+        drop.add(j if b and not a else k)
     if not drop:
         return out, 0
     paras = [p for i, p in enumerate(T) if i not in drop]
@@ -1042,6 +1064,8 @@ CALQUES: list[tuple[re.Pattern, str]] = [(re.compile(p, re.I), t) for p, t in [
     (r"\b[Bb]ir sonraki an(da)?\b", "'bir sonraki an' → 'hemen ardından', 'bir an sonra'"),
     (r"\b(ifadesi|yüz ifadesi|ifadeleri) (büyük ölçüde|büyük oranda|ciddi şekilde|aniden|bir anda) değişti", "'ifadesi büyük ölçüde değişti' → 'yüzünün rengi attı', 'yüzü bembeyaz kesildi', 'yüzü karardı'"),
     (r"\b(yüzü|ifadesi|ifadeleri|yüz ifadesi) çirkin(leşti| bir hal| bir hâl)", "'yüzü çirkinleşti' (his face turned ugly) → 'yüzü asıldı', 'yüzü karardı', 'surat astı'"),
+    (r"\b(bir|\w+lı|\w+li|\w+lu|\w+lü|dolu|ifadesi) (ifade|ifadeler|gülümseme|gülüş|sırıtış|bakış|bakışlar|yüz|görünüm)?\s?sergile(di|yerek|yip|yen|r|miş)", "'bir ifade/gülümseme/bakış sergiledi' (revealed a … look/smile) → doğrudan fiil: 'yüzü acıyla buruştu', 'alaycı alaycı gülümsedi', 'kuşkuyla baktı'"),
+    (r"\b(bu|bir|o|tanıdık|yaşlı|siyah|kara|beyaz|bulanık|insan|\w+'(n?[ıiuü]n)) figür(ü|ün|e|ler|den|le)?\b", "'figür' (figure = kişi) → 'silüet', 'karaltı', 'biri', 'adam/kadın' ya da kişinin adı; 'önemli bir figür' anlamındaysa 'önemli biri'"),
     (r"kafa derisi(nin)? (uyuş|karıncalan)", "'kafa derisi uyuştu' (scalp went numb) → 'tüyleri diken diken oldu'"),
     (r"\bölüm(ü)? (mü )?arıyor", "'ölüm arıyorsun' (courting death) → 'Canına mı susadın?', 'ölümüne susamış'"),
     (r"yüz(ünü|ümüzü|ümü|lerini)? kaybet", "'yüz kaybetmek' (lose face) → 'rezil olmak', 'itibarını yitirmek'"),
