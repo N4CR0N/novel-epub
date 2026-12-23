@@ -889,7 +889,7 @@ def drop_repeats(src: Chapter, out: Chapter, window: int = 3) -> tuple[Chapter, 
                 break
             a, b = _stems5(T[k]), _stems5(T[j])
             lo_n, hi_n = sorted((len(a), len(b)))
-            if lo_n >= 8 and lo_n >= 0.6 * hi_n and len(a & b) >= 0.7 * lo_n:
+            if lo_n >= 10 and lo_n >= 0.6 * hi_n and len(a & b) >= 0.7 * lo_n:
                 twins.append((k, j))
             short, other = (k, j) if len(a) <= len(b) else (j, k)
             sh, lo = (a, b) if short == k else (b, a)
@@ -958,12 +958,17 @@ def drop_repeats(src: Chapter, out: Chapter, window: int = 3) -> tuple[Chapter, 
         if not legit((min(short, other),), max(short, other)):
             drop.add(short)
     for j, k in twins:
-        if j in drop or k in drop or not S:
-            continue
+        if j in drop or k in drop or not S or abs(len(T) - len(S)) > 8:
+            continue  # paragraf sayıları çok farklıysa eşleme güvenilmez
         a, b = t2s.get(j, ()), t2s.get(k, ())
         if (a and b and not set(a) & set(b)) or legit((j,), k):
             continue  # ikisinin de kendi kaynağı var ya da yazar tekrarlamış
-        drop.add(j if b and not a else k)
+        victim, kept = (j, k) if b and not a else (k, j)
+        v = _stems5(T[victim])
+        near = frozenset().union(*(_stems5(T[x]) for x in range(max(0, victim - 2), min(len(T), victim + 3))
+                                   if x != victim))
+        if len(v) <= 1.25 * len(_stems5(T[kept])) and len(v - near) <= 0.3 * len(v):
+            drop.add(victim)  # atılanda başka yerde olmayan bir şey kalmamalı
     if not drop:
         return out, 0
     paras = [p for i, p in enumerate(T) if i not in drop]
