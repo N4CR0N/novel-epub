@@ -963,12 +963,13 @@ def drop_repeats(src: Chapter, out: Chapter, window: int = 3) -> tuple[Chapter, 
         a, b = t2s.get(j, ()), t2s.get(k, ())
         if (a and b and not set(a) & set(b)) or legit((j,), k):
             continue  # ikisinin de kendi kaynağı var ya da yazar tekrarlamış
-        victim, kept = (j, k) if b and not a else (k, j)
-        v = _stems5(T[victim])
-        near = frozenset().union(*(_stems5(T[x]) for x in range(max(0, victim - 2), min(len(T), victim + 3))
-                                   if x != victim))
-        if len(v) <= 1.25 * len(_stems5(T[kept])) and len(v - near) <= 0.3 * len(v):
-            drop.add(victim)  # atılanda başka yerde olmayan bir şey kalmamalı
+        for victim, kept in ((j, k), (k, j)) if b and not a else ((k, j), (j, k)):
+            v = _stems5(T[victim])
+            near = frozenset().union(*(_stems5(T[x]) for x in range(max(0, victim - 2), min(len(T), victim + 3))
+                                       if x != victim))
+            if len(v) <= 1.25 * len(_stems5(T[kept])) and len(v - near) <= 0.3 * len(v):
+                drop.add(victim)  # atılanda başka yerde olmayan bir şey kalmamalı
+                break
     if not drop:
         return out, 0
     paras = [p for i, p in enumerate(T) if i not in drop]
